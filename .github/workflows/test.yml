@@ -18,9 +18,14 @@ jobs:
           rustup target add wasm32-unknown-unknown
           cargo build --release --lib --no-default-features --target wasm32-unknown-unknown
       - name: Round trip against cobc
-        run: tools/roundtrip.sh tests/programs/*.cbl tests/pp/*.cbl
+        run: tools/roundtrip.sh tests/programs/*.cbl tests/pp/*.cbl web/site/examples/*.cbl
       - name: Preprocessor against cobc -E
-        run: tools/ecompare.sh tests/programs/*.cbl tests/pp/*.cbl
+        run: tools/ecompare.sh tests/programs/*.cbl tests/pp/*.cbl web/site/examples/0[1-4]*.cbl
+      - name: The site (WebAssembly build, every example, and their output under cobc)
+        run: |
+          tools/web/build-site.sh build/site
+          node tools/web/check-site.mjs build/site
+          tools/web/check-examples.sh
       - name: Round trip 100 crustsmith programs
         run: |
           git clone --depth 1 https://github.com/iladin/crustsmith /tmp/crustsmith

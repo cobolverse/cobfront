@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cobfront: one COBOL front end, checked against GnuCOBOL</title>
+<meta name="description" content="cobfront reads COBOL once for every tool: fixed and free format, COPY ... REPLACING, a parser and one AST. Try it in your browser; the parser runs as WebAssembly.">
+<meta property="og:title" content="cobfront: one COBOL front end">
+<meta property="og:description" content="Source formats, COPY/REPLACE, lexer, parser and one AST in Rust. Differentially tested against GnuCOBOL. Runs in your browser.">
+<meta name="theme-color" content="#0b1220">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230b1220'/%3E%3Ctext x='32' y='43' font-family='monospace' font-size='30' font-weight='700' text-anchor='middle' fill='%237ee787'%3E01%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#"><span class="brand-mark">01</span> cobfront</a>
+  <nav>
+    <a href="#playground">Playground</a>
+    <a href="#verified">Verified</a>
+    <a href="#ast">The AST</a>
+    <a href="#use">Use it</a>
+    <a href="#family">Family</a>
+    <a class="gh" href="https://github.com/iladin/cobfront">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero">
+  <div class="hero-text">
+    <p class="kicker">A Rust library and command-line tool</p>
+    <h1>One COBOL front end<br><span class="accent">for the whole family.</span></h1>
+    <p class="lede">
+      ferrobol, cobol2rust and crustsmith each used to read COBOL their own way, and none of them
+      did <code>COPY ... REPLACING</code>. cobfront does the reading once: source formats,
+      copybooks, the lexer, the parser and one AST, with JSON for tools that aren't written in Rust.
+    </p>
+    <p class="lede">
+      It is checked the only way that counts for COBOL: by asking GnuCOBOL.
+    </p>
+    <div class="cta">
+      <a class="btn primary" href="#playground">Parse COBOL in your browser</a>
+      <a class="btn" href="https://github.com/iladin/cobfront">Source on GitHub</a>
+    </div>
+  </div>
+  <div class="stats">
+    <div class="stat"><b>106/106</b><span>files give the same text-words as <code>cobc -E</code></span></div>
+    <div class="stat"><b>99/99</b><span>programs from six repos round-trip through cobc with the same output</span></div>
+    <div class="stat"><b>897/900</b><span>crustsmith programs round-trip (the other 3 aren't deterministic under cobc itself)</span></div>
+    <div class="stat"><b id="stat-wasm">0 deps</b><span id="stat-wasm-label">in the library, so it builds for wasm32</span></div>
+  </div>
+</section>
+
+<section class="pipeline" aria-label="The pipeline">
+  <div class="stage"><span class="st-in">bytes</span><b>source</b><small>fixed, free, variable; continuation lines; <code>&gt;&gt;SOURCE</code>, <code>$SET</code></small></div>
+  <div class="arrow">&rarr;</div>
+  <div class="stage"><span class="st-in">program text</span><b>lexer</b><small>literals, PICTURE strings, <code>EXEC ... END-EXEC</code>, comment entries</small></div>
+  <div class="arrow">&rarr;</div>
+  <div class="stage"><span class="st-in">text-words</span><b>preprocess</b><small><code>COPY ... REPLACING</code>, <code>REPLACE [ALSO|LAST|OFF]</code>, LEADING/TRAILING, <code>:TAG:</code></small></div>
+  <div class="arrow">&rarr;</div>
+  <div class="stage"><span class="st-in">tokens</span><b>parser</b><small>divisions, data tree, statements, explicit conditions</small></div>
+  <div class="arrow">&rarr;</div>
+  <div class="stage out"><span class="st-in">AST</span><b>one tree</b><small>JSON if you want it, or back to COBOL with <code>cobfront print</code></small></div>
+</section>
+
+<section id="playground" class="playground">
+  <div class="section-head">
+    <h2>Playground</h2>
+    <p>This is the real parser, compiled to WebAssembly from the same crate as the CLI. Nothing leaves your browser.
+       Edit the program or its copybooks; the tree updates as you type. Click anything with a position in the AST to find it in the source.</p>
+  </div>
+  <div class="pg-bar">
+    <label>Example <select id="example"></select></label>
+    <label>Format <select id="format">
+      <option value="">guess</option><option value="fixed">fixed</option>
+      <option value="free">free</option><option value="variable">variable</option>
+    </select></label>
+    <span class="pg-status" id="status">loading the parser&hellip;</span>
+    <span class="spacer"></span>
+    <button id="share" class="small" title="Copy a link to this program">Copy link</button>
+  </div>
+  <div class="pg">
+    <div class="pane pane-src">
+      <div class="tabs" id="src-tabs" role="tablist"></div>
+      <div class="editor" id="editor">
+        <div class="gutter" id="gutter" aria-hidden="true"></div>
+        <div class="code-wrap">
+          <pre class="hl" id="hl" aria-hidden="true"></pre>
+          <textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="COBOL source"></textarea>
+        </div>
+      </div>
+      <div class="src-foot">
+        <span id="src-origin"></span>
+        <span class="spacer"></span>
+        <button class="small ghost" id="add-book" title="Add a copybook">+ copybook</button>
+      </div>
+    </div>
+    <div class="pane pane-out">
+      <div class="tabs" role="tablist" id="out-tabs">
+        <button data-view="ast" class="on">AST</button>
+        <button data-view="printed">Reprinted</button>
+        <button data-view="pre">After COPY/REPLACE</button>
+        <button data-view="tokens">Tokens</button>
+        <button data-view="diag">Diagnostics <span class="badge" id="diag-count">0</span></button>
+        <button data-view="json">JSON</button>
+      </div>
+      <div class="out" id="out"></div>
+    </div>
+  </div>
+</section>
+
+<section id="verified" class="verified">
+  <div class="section-head">
+    <h2>How do we know it reads COBOL correctly?</h2>
+    <p>By asking GnuCOBOL. Two differential checks run in CI on every push, and a third runs crustsmith's random programs through them.</p>
+  </div>
+  <div class="cards three">
+    <article class="card">
+      <h3><span class="num">1</span> The preprocessor against <code>cobc -E</code></h3>
+      <p>After COPY and REPLACE, cobfront's tokens must be the same text-words as GnuCOBOL's own preprocessor gives.
+         They are, for all 106 files that cobc accepts across ferrobol, cobol2rust, cobolc, cobsmith, crustsmith and couple-relay,
+         and for the torture tests in <code>tests/pp</code>: partial words, LEADING/TRAILING, <code>OF library</code>,
+         nested copybooks with replacing at both levels, <code>REPLACE ALSO</code> / <code>LAST OFF</code>, literal and word continuation.</p>
+      <p class="file"><code>tools/ecompare.sh</code></p>
+    </article>
+    <article class="card">
+      <h3><span class="num">2</span> The parser, by round trip</h3>
+      <p><code>cobfront print</code> writes the AST back out as COBOL, with every expression and condition fully parenthesised
+         and every scope terminator explicit. Compile the original and the reprint with cobc, run both: same output, same exit code.
+         Printing is also checked to be a fixpoint.</p>
+      <p class="file"><code>tools/roundtrip.sh</code></p>
+    </article>
+    <article class="card">
+      <h3><span class="num">3</span> Random programs from crustsmith</h3>
+      <p><a href="https://github.com/iladin/crustsmith">crustsmith</a> generates programs no person would write. Each CI run
+         round-trips 100 fresh ones, seeded by the run number, so the corpus never stops growing.</p>
+      <p class="file"><code>tools/fuzz-crustsmith.sh</code></p>
+    </article>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Corpus</th><th class="n">Programs</th><th class="n">Same output under cobc</th></tr></thead>
+      <tbody>
+        <tr><td>Every runnable program in ferrobol, cobol2rust, cobolc, cobsmith, crustsmith and couple-relay</td><td class="n">99</td><td class="n ok">99</td></tr>
+        <tr><td>crustsmith seeds 1000&ndash;1199, 2000&ndash;2599 (120 statements), 5000&ndash;5099 (<code>--std cobol85</code>)</td><td class="n">900</td><td class="n ok">897<small>the other 3 aren't deterministic under cobc itself: 2 loop forever, 1 reads uninitialised storage</small></td></tr>
+        <tr><td><code>tests/programs</code>, <code>tests/pp</code> (in CI, and in the playground's example list)</td><td class="n">5</td><td class="n ok">5</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">Every file in those repos that cobc accepts also parses without a diagnostic, including
+     <a href="https://github.com/iladin/cobolc">cobolc</a>'s 10,000-line translator. Figures are from the first release, as recorded in the
+     <a href="https://github.com/iladin/cobfront#how-do-we-know-it-reads-cobol-correctly">README</a>.</p>
+</section>
+
+<section id="ast" class="ast-section">
+  <div class="section-head">
+    <h2>What the tree says</h2>
+    <p><a href="https://github.com/iladin/cobfront/blob/main/src/ast.rs"><code>src/ast.rs</code></a> is the whole contract.
+       It describes what the source <em>says</em>, not what a back end makes of it. Each box below is computed live by the parser on this page.</p>
+  </div>
+  <div class="cards two">
+    <article class="card live">
+      <h3>Conditions are explicit</h3>
+      <p>Abbreviated combined relations are expanded, <code>NOT &gt;</code> is <code>&lt;=</code>, and a lone name is a condition
+         name only if the DATA DIVISION declares one.</p>
+      <div class="demo-row">
+        <input id="cond-in" value="A = 1 OR 2 OR > B AND NOT ACTIVE" spellcheck="false" aria-label="A condition">
+      </div>
+      <pre class="demo-out" id="cond-out"></pre>
+    </article>
+    <article class="card live">
+      <h3>A PICTURE comes with its analysis</h3>
+      <p>Category, size, digits, scale and sign, so no back end has to parse <code>$$,$$9.99-</code> again.</p>
+      <div class="demo-row">
+        <input id="pic-in" value="S9(5)V99" spellcheck="false" aria-label="A PICTURE string">
+        <span class="chips" id="pic-chips"></span>
+      </div>
+      <div class="pic-grid" id="pic-out"></div>
+    </article>
+  </div>
+  <ul class="facts">
+    <li><b>Names are uppercase;</b> literals keep their text as written (<code>X'4142'</code>, <code>"IT""S"</code>, <code>-12.5</code>) next to their value.</li>
+    <li><b>Data items are a tree</b> by level number; 88s and 66s are children of the item they belong to.</li>
+    <li><b>Every statement has a position</b> (<code>file</code>, <code>line</code>, <code>col</code>); the file table includes copybooks.</li>
+    <li><b>Conditional phrases are uniform:</b> <code>handlers: [{kind: SizeError, not: false, body: [...]}]</code>.</li>
+    <li><b>What a dialect decides</b> (storage sizes, <code>COMP</code> truncation, <code>binary-size</code>, intermediate results) is left to the compiler.</li>
+    <li><b>Nothing is skipped silently.</b> A statement the parser can't read becomes <code>Stmt::Unparsed</code> with an error, and parsing carries on at the next verb.</li>
+  </ul>
+</section>
+
+<section id="use" class="use">
+  <div class="section-head">
+    <h2>Use it</h2>
+  </div>
+  <div class="cards three code-cards">
+    <article class="card">
+      <h3>From the shell</h3>
+<pre><code>cargo install --git https://github.com/iladin/cobfront
+
+cobfront check  prog.cbl -I copybooks   # exit 1 on errors
+cobfront parse  prog.cbl --compact      # the AST as JSON
+cobfront print  prog.cbl                # back to free-format COBOL
+cobfront preprocess prog.cbl            # after COPY/REPLACE, like cobc -E
+cobfront deps   prog.cbl                # copybook files, for make</code></pre>
+    </article>
+    <article class="card">
+      <h3>From Rust</h3>
+<pre><code>let parsed = cobfront::parse_file(
+    Path::new("prog.cbl"),
+    &amp;[PathBuf::from("copybooks")],
+    &amp;Default::default(),
+)?;
+if parsed.has_errors() {
+    for d in parsed.render_diagnostics() {
+        eprintln!("{d}");  // file:line:col: error: ...
+    }
+    std::process::exit(1);
+}
+for prog in &amp;parsed.unit.programs {
+    for st in prog.statements() { /* st.pos, st.stmt */ }
+}</code></pre>
+    </article>
+    <article class="card">
+      <h3>From anything else</h3>
+<pre><code>import json, subprocess
+
+tree = json.loads(subprocess.run(
+    ["cobfront", "parse", "--compact", "prog.cbl"],
+    capture_output=True, text=True).stdout)
+
+for prog in tree["programs"]:
+    print(prog["name"])
+for d in tree["diagnostics"]:
+    print(d["severity"], d["message"])</code></pre>
+    </article>
+  </div>
+  <div class="cards two">
+    <article class="card">
+      <h3>Copybooks are found the way compilers find them</h3>
+      <p>Next to the including file, then in each <code>-I</code> directory, then in <code>$COBCPY</code>; as written, uppercase and lowercase;
+         with no extension or <code>.cpy .CPY .cbl .CBL .cob .COB .copy</code>. <code>COPY X OF LIB</code> also tries <code>LIB/X</code>
+         and, Micro Focus style, the directory in <code>$LIB</code>. In a browser or a test, <code>MemLoader</code> holds them in memory.</p>
+    </article>
+    <article class="card">
+      <h3>Not supported yet, each with its own error</h3>
+      <ul class="plain">
+        <li>conditional compilation (<code>&gt;&gt;IF</code>, <code>&gt;&gt;DEFINE</code>): run <code>cobc -E</code> first</li>
+        <li>screen I/O phrases on ACCEPT and DISPLAY (<code>AT</code>, <code>LINE</code>, <code>COL</code>)</li>
+        <li>REPORT and COMMUNICATION sections and their statements</li>
+        <li>object orientation, JSON/XML GENERATE and PARSE</li>
+        <li><code>OPEN ... SHARING</code> / <code>WITH LOCK</code></li>
+      </ul>
+      <p><code>EXEC SQL ... END-EXEC</code> is kept whole, as <code>Stmt::Exec { language, body }</code>.</p>
+    </article>
+  </div>
+</section>
+
+<section id="family" class="family">
+  <div class="section-head">
+    <h2>The family</h2>
+    <p>cobfront exists so these stop writing their own COBOL readers.</p>
+  </div>
+  <div class="cards family-grid">
+    <a class="card fam" href="https://github.com/iladin/ferrobol"><h3>ferrobol</h3><p>A COBOL compiler in Rust. Keeps its semantic pass and back ends; its lexer, parser and COPY expansion become a lowering from <code>cobfront::ast</code>.</p><span class="role">will embed it, no-deps and wasm32</span></a>
+    <a class="card fam" href="https://github.com/iladin/cobol2rust"><h3>cobol2rust</h3><p>A COBOL-to-Rust transpiler in Python. <code>cobfront parse --compact</code> gives it the same tree as JSON, with COPY ... REPLACING done.</p><span class="role">will read its JSON</span></a>
+    <a class="card fam" href="https://github.com/iladin/crustsmith"><h3>crustsmith</h3><p>A random COBOL program generator. cobfront checks what it generates, and a minimiser can shrink programs through the AST instead of the text.</p><span class="role">fuzzes it, gets fuzzed back</span></a>
+    <a class="card fam" href="https://github.com/iladin/cobolc"><h3>cobolc</h3><p>A C compiler written in COBOL, which runs DOOM. Its 10,000-line translator is the biggest program cobfront parses in testing.</p><span class="role">test corpus</span></a>
+    <a class="card fam" href="https://github.com/iladin/cobsmith"><h3>cobsmith</h3><p>The Python random COBOL generator that crustsmith grew out of.</p><span class="role">test corpus</span></a>
+    <a class="card fam" href="https://github.com/iladin/couple-relay"><h3>couple-relay</h3><p>A COBOL MCP server built on gcobol, for giving COBOL tools to Claude.</p><span class="role">test corpus</span></a>
+    <a class="card fam" href="https://iladin.github.io/Awesome-COBOL/"><h3>Awesome COBOL</h3><p>A curated list of COBOL compilers, tools, libraries and learning material.</p><span class="role">the map</span></a>
+  </div>
+</section>
+
+<section class="lessons">
+  <div class="section-head">
+    <h2>Things GnuCOBOL taught us on the way</h2>
+  </div>
+  <ol class="lesson-list">
+    <li>A literal continued onto the next line, right after a <code>COPY</code> statement, makes cobc 3.1.2 report
+        &ldquo;continuation character expected&rdquo; <em>in the copybook</em>. <code>tests/pp/pp1.cbl</code> keeps its continued literal above the COPY for that reason.
+        (<a href="https://github.com/iladin/crustsmith/issues/4">crustsmith#4</a>)</li>
+    <li>A copybook is read in the source format in effect at its COPY statement, not its own guess: cobolc's free-format runtime
+        copies a copybook that looks like fixed format.</li>
+    <li>A continued literal keeps the trailing spaces of its first line up to column 72.</li>
+  </ol>
+</section>
+</main>
+
+<footer>
+  <p>cobfront <span id="ver"></span> &middot; MIT &middot; <a href="https://github.com/iladin/cobfront">github.com/iladin/cobfront</a></p>
+  <p class="built" id="built"></p>
+</footer>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
