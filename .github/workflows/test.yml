@@ -1,0 +1,28 @@
+name: tests
+
+on: [push, pull_request, workflow_dispatch]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: GnuCOBOL (the reference for the differential tests)
+        run: sudo apt-get update && sudo apt-get install -y gnucobol3
+      - name: Unit and round-trip tests
+        run: cargo test --release
+      - name: Library builds with no dependencies (and for wasm32)
+        run: |
+          cargo build --release --lib --no-default-features
+          rustup target add wasm32-unknown-unknown
+          cargo build --release --lib --no-default-features --target wasm32-unknown-unknown
+      - name: Round trip against cobc
+        run: tools/roundtrip.sh tests/programs/*.cbl tests/pp/*.cbl
+      - name: Preprocessor against cobc -E
+        run: tools/ecompare.sh tests/programs/*.cbl tests/pp/*.cbl
+      - name: Round trip 100 crustsmith programs
+        run: |
+          git clone --depth 1 https://github.com/iladin/crustsmith /tmp/crustsmith
+          cargo build --release --manifest-path /tmp/crustsmith/Cargo.toml
+          tools/fuzz-crustsmith.sh /tmp/crustsmith/target/release/crustsmith 100 ${{ github.run_number }} | tee fuzz.txt
+          ! grep -E '^(DIFF|PARSEFAIL|PRINTFAIL|FIXPOINT)' fuzz.txt

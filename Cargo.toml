@@ -1,0 +1,28 @@
+[package]
+name = "cobfront"
+version = "0.1.0"
+edition = "2021"
+description = "Shared COBOL front end: source formats, COPY/REPLACE preprocessing, lexer, parser and one AST"
+license = "MIT"
+repository = "https://github.com/iladin/cobfront"
+keywords = ["cobol", "parser", "compiler", "copybook"]
+
+[lib]
+name = "cobfront"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cobfront"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[features]
+default = ["cli"]
+# JSON serialization of the AST (serde). The library itself has no dependencies
+# without it, so a compiler can embed the parser for wasm32 with nothing else.
+serde = ["dep:serde"]
+cli = ["serde", "dep:serde_json"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
