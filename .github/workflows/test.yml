@@ -6,7 +6,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # the repository is SHA-256: checkout before 6.0.3 inits a SHA-1 repo and fails
+      - uses: actions/checkout@v6
       - name: GnuCOBOL (the reference for the differential tests)
         run: sudo apt-get update && sudo apt-get install -y gnucobol3
       - name: Unit and round-trip tests
