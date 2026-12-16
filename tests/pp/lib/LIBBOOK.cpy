@@ -1,0 +1,1 @@
+       01  LIB-ITEM PIC X(5) VALUE "LIB".
