@@ -6,6 +6,8 @@ description = "Shared COBOL front end: source formats, COPY/REPLACE preprocessin
 license = "MIT"
 repository = "https://github.com/iladin/cobfront"
 keywords = ["cobol", "parser", "compiler", "copybook"]
+# the GitHub Pages site and its WebAssembly wrapper (tools/web/build-site.sh)
+exclude = ["web/", "tools/web/"]
 
 [lib]
 name = "cobfront"
