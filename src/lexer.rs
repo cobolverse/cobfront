@@ -71,6 +71,8 @@ impl Token {
 pub struct LexOptions {
     /// `DECIMAL-POINT IS COMMA`: `1,5` is one and a half.
     pub decimal_comma: bool,
+    /// Extension: `!=` is a relational operator (`<>`).
+    pub bang_equals: bool,
 }
 
 fn is_word_char(c: char) -> bool {
@@ -149,7 +151,10 @@ pub fn lex(src: &SourceText, opts: &LexOptions, diags: &mut Vec<Diagnostic>) -> 
             i += 1;
             continue;
         }
-        let ws = i == 0 || matches!(cs[i - 1], ' ' | '\n' | '\t' | '\r');
+        // a separator comma counts as a space: `T(I,5)` is `T(I 5)`, not one word `I5`
+        let ws = i == 0
+            || matches!(cs[i - 1], ' ' | '\n' | '\t' | '\r')
+            || (cs[i - 1] == ',' || cs[i - 1] == ';') && !pic_next;
         let pos = pos_at(i);
 
         // separators that mean nothing (outside PICTURE strings and literals)
@@ -267,6 +272,11 @@ pub fn lex(src: &SourceText, opts: &LexOptions, diags: &mut Vec<Diagnostic>) -> 
             '&' | '=' => {
                 toks.push(mk(TokKind::Op, c.to_string(), String::new(), pos, ws));
                 i += 1;
+                continue;
+            }
+            '!' if opts.bang_equals && i + 1 < n && cs[i + 1] == '=' => {
+                toks.push(mk(TokKind::Op, "!=".into(), String::new(), pos, ws));
+                i += 2;
                 continue;
             }
             '<' | '>' => {

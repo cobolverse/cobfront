@@ -22,6 +22,8 @@ options:
   --free        free-format source      --fixed     fixed-format source (default: guess)
   --variable    fixed format without the column-72 limit
   --debug-lines compile D lines (WITH DEBUGGING MODE)
+  --ext NAME    accept a tool's extensions to GnuCOBOL's syntax: ferrobol,
+                cobol2rust, all (default: none, what cobc accepts)
   --compact     JSON on one line
 ";
 
@@ -55,6 +57,30 @@ fn main() -> ExitCode {
             "--fixed" => opts.read.format = Some(SourceFormat::Fixed),
             "--variable" => opts.read.format = Some(SourceFormat::Variable),
             "--debug-lines" => opts.read.debugging_lines = true,
+            "--ext" | "--extensions" => {
+                i += 1;
+                let name = args.get(i).map(String::as_str).unwrap_or("");
+                match cobfront::Extensions::preset(name) {
+                    Some(e) => opts.ext = e,
+                    None => {
+                        eprintln!(
+                            "cobfront: unknown extension set '{}': use ferrobol, cobol2rust, all or none",
+                            name
+                        );
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+            s if s.starts_with("--ext=") => match cobfront::Extensions::preset(&s[6..]) {
+                Some(e) => opts.ext = e,
+                None => {
+                    eprintln!(
+                        "cobfront: unknown extension set '{}': use ferrobol, cobol2rust, all or none",
+                        &s[6..]
+                    );
+                    return ExitCode::from(2);
+                }
+            },
             "--compact" => compact = true,
             s if s.starts_with('-') => {
                 eprintln!("cobfront: unknown option {}\n{}", s, USAGE);

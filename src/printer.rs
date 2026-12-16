@@ -296,6 +296,9 @@ fn data(o: &mut Out, d: &DataDivision) {
                 s.push(' ');
                 s.push_str(x);
             }
+            if let Some(st) = &f.file_status {
+                s.push_str(&format!(" STATUS IS {}", ident(st)));
+            }
             s.push('.');
             o.line(0, &s);
             for it in &f.records {
@@ -400,7 +403,7 @@ fn item(o: &mut Out, it: &DataItem, depth: usize) {
             if sg.separate { " SEPARATE" } else { "" }
         ));
     }
-    if let Some(oc) = &it.occurs {
+    for oc in it.occurs.iter().chain(it.inner_occurs.iter()) {
         if oc.min != oc.max || oc.depending_on.is_some() {
             s.push_str(&format!(" OCCURS {} TO {} TIMES", oc.min, oc.max));
         } else {
@@ -431,6 +434,9 @@ fn item(o: &mut Out, it: &DataItem, depth: usize) {
     }
     if let Some(v) = &it.value {
         s.push_str(&format!(" VALUE {}", value(v)));
+    }
+    if it.condition_any {
+        s.push_str(" VALUE ANY");
     }
     if !it.condition_values.is_empty() {
         s.push_str(" VALUES");
@@ -535,7 +541,7 @@ pub fn ident(i: &Ident) -> String {
             .iter()
             .map(|x| match x {
                 Subscript::All => "ALL".into(),
-                Subscript::Expr { expr: e } => expr(e),
+                Subscript::Expr { expr: e } => list_item(e),
             })
             .collect();
         s.push_str(&format!(" ({})", subs.join(", ")));
@@ -562,7 +568,7 @@ pub fn operand(op: &Operand) -> String {
         Operand::Function { call } => {
             let mut s = format!("FUNCTION {}", call.name);
             if !call.args.is_empty() {
-                let mut a = call.args.iter().map(expr).collect::<Vec<_>>().join(", ");
+                let mut a = call.args.iter().map(list_item).collect::<Vec<_>>().join(", ");
                 if let Some(m) = &call.modifier {
                     a.push(' ');
                     a.push_str(m);
@@ -576,6 +582,16 @@ pub fn operand(op: &Operand) -> String {
         }
         Operand::LengthOf { ident: i } => format!("LENGTH OF {}", ident(i)),
         Operand::AddressOf { ident: i } => format!("ADDRESS OF {}", ident(i)),
+    }
+}
+
+/// An expression in a subscript or argument list: no outer parentheses, which
+/// after a data name would read as its subscript (`MIN (A, (B - C))` is
+/// `MIN (A (B - C))` to a COBOL parser).
+fn list_item(e: &Expr) -> String {
+    match e {
+        Expr::Binary { op, left, right } => format!("{} {} {}", expr(left), op.symbol(), expr(right)),
+        _ => expr(e),
     }
 }
 
@@ -782,11 +798,16 @@ fn stmt(o: &mut Out, st: &Statement, ind: usize) {
             giving,
             handlers: hs,
         } => {
+            // no FROM (extension subtract_without_from): 0 - operands
             let mut s = format!(
                 "SUBTRACT {}{} FROM {}",
                 if *corresponding { "CORRESPONDING " } else { "" },
                 ops(operands),
-                targets(from)
+                if from.is_empty() {
+                    "0".to_string()
+                } else {
+                    targets(from)
+                }
             );
             if !giving.is_empty() {
                 s.push_str(&format!(" GIVING {}", targets(giving)));
@@ -1044,13 +1065,17 @@ fn stmt(o: &mut Out, st: &Statement, ind: usize) {
             into,
             pointer,
             tallying,
+            counts,
             handlers: hs,
         } => {
             let mut s = format!("UNSTRING {}", operand(source));
             if !delimiters.is_empty() {
                 let d: Vec<String> = delimiters
                     .iter()
-                    .map(|d| format!("{}{}", if d.all { "ALL " } else { "" }, operand(&d.value)))
+                    .map(|d| match &d.value {
+                        Some(v) => format!("{}{}", if d.all { "ALL " } else { "" }, operand(v)),
+                        None => "SIZE".to_string(),
+                    })
                     .collect();
                 s.push_str(&format!(" DELIMITED BY {}", d.join(" OR ")));
             }
@@ -1063,6 +1088,12 @@ fn stmt(o: &mut Out, st: &Statement, ind: usize) {
                 if let Some(c) = &t.count_in {
                     s.push_str(&format!(" COUNT IN {}", ident(c)));
                 }
+            }
+            if !counts.is_empty() {
+                s.push_str(&format!(
+                    " COUNTS IN {}",
+                    counts.iter().map(ident).collect::<Vec<_>>().join(" ")
+                ));
             }
             if let Some(p) = pointer {
                 s.push_str(&format!(" WITH POINTER {}", ident(p)));
