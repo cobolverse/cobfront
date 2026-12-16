@@ -13,6 +13,7 @@ const state = {
   books: {},          // name -> text
   tab: "",            // "" is the program, otherwise a copybook name
   format: "",
+  ext: "",
   reply: null,
   view: "ast",
   focus: null,        // {file, line}
@@ -201,7 +202,7 @@ function parseNow() {
   if (!run) return;
   let reply;
   try {
-    reply = run({ source: state.source, path: state.path, format: state.format || null, copybooks: state.books });
+    reply = run({ source: state.source, path: state.path, format: state.format || null, ext: state.ext || null, copybooks: state.books });
   } catch (err) {
     setStatus(`the parser crashed: ${err.message}. Please report it with this program.`, "err");
     return;
@@ -356,9 +357,10 @@ $("#example").addEventListener("change", (e) => {
   if (ex) { history.replaceState(null, "", "#ex=" + ex.id); loadExample(ex); }
 });
 $("#format").addEventListener("change", (e) => { state.format = e.target.value; paintEditor(); parseNow(); });
+$("#ext").addEventListener("change", (e) => { state.ext = e.target.value; parseNow(); });
 
 async function packState() {
-  const json = JSON.stringify({ s: state.source, b: state.books, f: state.format, p: state.path });
+  const json = JSON.stringify({ s: state.source, b: state.books, f: state.format, e: state.ext, p: state.path });
   let bytes = new TextEncoder().encode(json), tag = "j";
   if (typeof CompressionStream !== "undefined") {
     const cs = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"));
@@ -459,8 +461,8 @@ async function start() {
   if (h.startsWith("#s=")) {
     try {
       const s = await unpackState(h.slice(3));
-      state.example = null; state.source = s.s || ""; state.books = s.b || {}; state.format = s.f || ""; state.path = s.p || "prog.cbl";
-      $("#format").value = state.format; $("#example").value = "";
+      state.example = null; state.source = s.s || ""; state.books = s.b || {}; state.format = s.f || ""; state.ext = s.e || ""; state.path = s.p || "prog.cbl";
+      $("#format").value = state.format; $("#ext").value = state.ext; $("#example").value = "";
       openTab(""); parseNow(); loaded = true;
     } catch (_) { /* a damaged link: fall back to the first example */ }
   } else if (h.startsWith("#ex=")) {

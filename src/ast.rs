@@ -139,6 +139,9 @@ node! {
         pub linage: Option<String>,
         /// Clauses kept as written (VALUE OF, DATA RECORDS, CODE-SET...).
         pub other: Vec<String>,
+        /// Extension (`fd_status`): `FD f STATUS IS x`, the file status on the FD.
+        #[cfg_attr(feature = "serde", serde(default))]
+        pub file_status: Option<Ident>,
         pub records: Vec<DataItem>,
         pub pos: Pos,
     }
@@ -154,9 +157,16 @@ node! {
         pub usage: Option<Usage>,
         pub sign: Option<SignClause>,
         pub occurs: Option<Occurs>,
+        /// Extension (`repeated_occurs`): further OCCURS on the same entry,
+        /// outermost first after `occurs` (`OCCURS 3 OCCURS 4`: 3 rows of 4).
+        #[cfg_attr(feature = "serde", serde(default))]
+        pub inner_occurs: Vec<Occurs>,
         pub value: Option<Value>,
         /// Level 88: the values and ranges.
         pub condition_values: Vec<CondValue>,
+        /// Extension (`value_any`): `88 C VALUE ANY`, always true.
+        #[cfg_attr(feature = "serde", serde(default))]
+        pub condition_any: bool,
         /// Level 88 `WHEN SET TO FALSE IS literal`.
         pub false_value: Option<Value>,
         pub justified: bool,
@@ -252,6 +262,10 @@ node! {
 
     pub struct Statement {
         pub pos: Pos,
+        /// Where the statement's last token starts (its scope terminator, if it
+        /// has one; the period that ends a sentence is not part of it).
+        #[cfg_attr(feature = "serde", serde(default))]
+        pub end: Pos,
         pub stmt: Stmt,
     }
 
@@ -327,7 +341,8 @@ node! {
 
     pub struct UnstringDelim {
         pub all: bool,
-        pub value: Operand,
+        /// None = DELIMITED BY SIZE (extension `unstring_by_size`): the whole source.
+        pub value: Option<Operand>,
     }
 
     pub struct UnstringTarget {
@@ -553,7 +568,8 @@ tagged! {
         Display { items: Vec<Operand>, upon: Option<String>, no_advancing: bool, handlers: Vec<Handler> },
         Move { corresponding: bool, from: Operand, to: Vec<Ident> },
         /// ADD/SUBTRACT: `operands` TO/FROM `to`, or GIVING (`to` then holds the
-        /// TO/FROM operand, if any, as an unrounded Target).
+        /// TO/FROM operand, if any, as an unrounded Target). A SUBTRACT with an
+        /// empty `from` (extension `subtract_without_from`) subtracts from 0.
         Add { corresponding: bool, operands: Vec<Operand>, to: Vec<Target>, giving: Vec<Target>, handlers: Vec<Handler> },
         Subtract { corresponding: bool, operands: Vec<Operand>, from: Vec<Target>, giving: Vec<Target>, handlers: Vec<Handler> },
         /// `MULTIPLY operand BY targets` (no GIVING), or `MULTIPLY operand BY by GIVING giving`.
@@ -575,7 +591,8 @@ tagged! {
         Continue,
         NextSentence,
         String { sources: Vec<StringSource>, into: Ident, pointer: Option<Ident>, handlers: Vec<Handler> },
-        Unstring { source: Operand, delimiters: Vec<UnstringDelim>, into: Vec<UnstringTarget>, pointer: Option<Ident>, tallying: Option<Ident>, handlers: Vec<Handler> },
+        /// `counts`: extension `unstring_counts` (`COUNTS IN C1 C2`), empty otherwise.
+        Unstring { source: Operand, delimiters: Vec<UnstringDelim>, into: Vec<UnstringTarget>, pointer: Option<Ident>, tallying: Option<Ident>, #[cfg_attr(feature = "serde", serde(default))] counts: Vec<Ident>, handlers: Vec<Handler> },
         Inspect { target: Operand, tallying: Vec<TallyFor>, replacing: Vec<ReplaceItem>, converting: Option<Converting> },
         Set { targets: Vec<Operand>, action: SetAction },
         Search { all: bool, table: Ident, varying: Option<Ident>, at_end: Option<Vec<Statement>>, whens: Vec<SearchWhen> },
@@ -677,6 +694,8 @@ impl DataItem {
             occurs: None,
             value: None,
             condition_values: vec![],
+            condition_any: false,
+            inner_occurs: vec![],
             false_value: None,
             justified: false,
             blank_when_zero: false,

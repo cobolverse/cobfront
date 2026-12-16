@@ -40,6 +40,12 @@ pub struct ReadOptions {
     /// Treat `D` lines (and `>>D`) as code: `WITH DEBUGGING MODE`.
     pub debugging_lines: bool,
     pub tab_width: usize,
+    /// Extensions (see [`crate::ext::Extensions`]): `*` comment lines in any column.
+    pub star_comment_any_column: bool,
+    /// Extension: a guessed fixed format is read without the column-72 limit.
+    pub no_column_72: bool,
+    /// Extension: `--` comments.
+    pub dash_comments: bool,
 }
 
 impl Default for ReadOptions {
@@ -48,6 +54,9 @@ impl Default for ReadOptions {
             format: None,
             debugging_lines: false,
             tab_width: 8,
+            star_comment_any_column: false,
+            no_column_72: false,
+            dash_comments: false,
         }
     }
 }
@@ -155,6 +164,26 @@ fn comment_start(s: &[char], mut q: Option<char>) -> Option<usize> {
     None
 }
 
+/// Extension: where a `--` comment starts (at the line start or after a
+/// space, outside literals).
+fn dash_comment_start(s: &[char]) -> Option<usize> {
+    let mut q: Option<char> = None;
+    for i in 0..s.len() {
+        let c = s[i];
+        match q {
+            Some(qc) if c == qc => q = None,
+            Some(_) => {}
+            None if c == '"' || c == '\'' => q = Some(c),
+            None => {
+                if c == '-' && s.get(i + 1) == Some(&'-') && (i == 0 || s[i - 1] == ' ') {
+                    return Some(i);
+                }
+            }
+        }
+    }
+    None
+}
+
 /// The quote state after scanning `s` from state `q`.
 fn quote_state(s: &[char], mut q: Option<char>) -> Option<char> {
     for &c in s {
@@ -182,7 +211,7 @@ fn directive_effect(text: &str) -> Result<DirectiveEffect, String> {
         if let Some(k) = up.find("SOURCEFORMAT") {
             let rest = &up[k + "SOURCEFORMAT".len()..];
             let val: String = rest
-                .trim_start_matches(|c: char| c == ' ' || c == '"' || c == '\'' || c == '(')
+                .trim_start_matches([' ', '"', '\'', '('])
                 .chars()
                 .take_while(|c| c.is_ascii_alphabetic())
                 .collect();
@@ -230,7 +259,10 @@ fn directive_effect(text: &str) -> Result<DirectiveEffect, String> {
 
 /// Read one source file into program text.
 pub fn read_source(text: &str, file: u32, opts: &ReadOptions, diags: &mut Vec<Diagnostic>) -> SourceText {
-    let mut fmt = opts.format.unwrap_or_else(|| detect_format(text));
+    let mut fmt = opts.format.unwrap_or_else(|| match detect_format(text) {
+        SourceFormat::Fixed if opts.no_column_72 => SourceFormat::Variable,
+        f => f,
+    });
     let mut out = SourceText::default();
     out.formats.push((0, fmt));
     // continuation state: quote open at the end of the last code line, and
@@ -253,6 +285,13 @@ pub fn read_source(text: &str, file: u32, opts: &ReadOptions, diags: &mut Vec<Di
 
         let first_nb = line.iter().position(|c| *c != ' ');
         let Some(fi) = first_nb else { continue };
+        if opts.star_comment_any_column
+            && line[fi] == '*'
+            && line.get(fi + 1) != Some(&'>')
+            && (fmt == SourceFormat::Free || fi >= 7)
+        {
+            continue;
+        }
 
         // directives
         let is_dir = match fmt {
@@ -350,6 +389,11 @@ pub fn read_source(text: &str, file: u32, opts: &ReadOptions, diags: &mut Vec<Di
             let mut area = area;
             if let Some(c) = comment_start(&area, None) {
                 area.truncate(c);
+            }
+            if opts.dash_comments {
+                if let Some(c) = dash_comment_start(&area) {
+                    area.truncate(c);
+                }
             }
             if area.iter().all(|c| *c == ' ') {
                 continue;

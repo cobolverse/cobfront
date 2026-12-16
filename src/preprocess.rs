@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::diag::{Diagnostic, Pos};
+use crate::ext::Extensions;
 use crate::lexer::{lex, lex_str, LexOptions, TokKind, Token};
 use crate::source::{decode, read_source, Directive, ReadOptions, SourceFormat};
 
@@ -136,9 +137,13 @@ impl CopyLoader for MemLoader {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Options {
     pub read: ReadOptions,
+    /// Syntax beyond GnuCOBOL's (off by default): see [`Extensions`].
+    pub ext: Extensions,
+    /// Report undeclared data, procedure and file names (see [`crate::resolve`]). On by default.
+    pub resolve_names: bool,
     pub max_copy_depth: usize,
     /// `None`: look for `DECIMAL-POINT IS COMMA` in the main file.
     pub decimal_comma: Option<bool>,
@@ -150,6 +155,8 @@ impl Default for Options {
             read: ReadOptions::default(),
             max_copy_depth: 50,
             decimal_comma: None,
+            ext: Extensions::default(),
+            resolve_names: true,
         }
     }
 }
@@ -205,15 +212,25 @@ pub fn preprocess(text: &str, path: &str, loader: &mut dyn CopyLoader, opts: &Op
     let decimal_comma = opts.decimal_comma.unwrap_or_else(|| has_decimal_comma(text));
     let mut pp = Pp {
         loader,
-        opts: *opts,
-        lex_opts: LexOptions { decimal_comma },
+        opts: opts.clone(),
+        lex_opts: LexOptions {
+            decimal_comma,
+            bang_equals: opts.ext.bang_equals,
+        },
         out: Preprocessed {
             files: vec![path.to_string()],
             ..Default::default()
         },
         formats: vec![],
     };
-    let fmt = opts.read.format.unwrap_or_else(|| crate::source::detect_format(text));
+    let fmt = opts
+        .read
+        .format
+        .unwrap_or_else(|| match crate::source::detect_format(text) {
+            // read like ferrobol does: whole lines
+            SourceFormat::Fixed if opts.ext.no_column_72 => SourceFormat::Variable,
+            f => f,
+        });
     pp.out.format = Some(fmt);
     let toks = pp.read_and_lex(text, 0, Some(fmt));
     let mut stack = vec![];
@@ -252,6 +269,9 @@ impl<'a> Pp<'a> {
     fn read_and_lex(&mut self, text: &str, file: u32, fmt: Option<SourceFormat>) -> Vec<Token> {
         let ro = ReadOptions {
             format: fmt,
+            star_comment_any_column: self.opts.read.star_comment_any_column || self.opts.ext.star_comment_any_column,
+            no_column_72: self.opts.read.no_column_72 || self.opts.ext.no_column_72,
+            dash_comments: self.opts.read.dash_comments || self.opts.ext.dash_comments,
             ..self.opts.read
         };
         let st = read_source(text, file, &ro, &mut self.out.diagnostics);

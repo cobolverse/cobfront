@@ -54,6 +54,7 @@ cobfront parse  prog.cbl --compact        # JSON: programs, copybooks used, dire
 cobfront print  prog.cbl                  # the AST as free-format COBOL
 cobfront preprocess prog.cbl              # after COPY/REPLACE, like cobc -E
 cobfront deps   prog.cbl                  # copybook files, for a Makefile
+cobfront check  prog.cbl --ext ferrobol   # also accept ferrobol's extensions (see below)
 ```
 
 Copybooks are looked up next to the including file, then in each `-I` directory, then in
@@ -89,7 +90,8 @@ a back end makes of it:
 - data items are a tree by level number; 88s and 66s are children of the item they belong to;
 - conditions are explicit: abbreviated combined relations are expanded, `NOT >` is `<=`, and a
   lone name is a condition name only if the DATA DIVISION declares one;
-- every statement has a position (`file`, `line`, `col`; the file table includes copybooks);
+- every statement has a position (`file`, `line`, `col`; the file table includes copybooks) and
+  an `end`, where its last token starts (its END-IF, say), so a reducer can cut it out whole;
 - conditional phrases are uniform: `handlers: [{kind: SizeError, not: false, body: [...]}]`.
 
 What a dialect decides (storage sizes, `COMP` truncation, `binary-size`, the evaluation of
@@ -111,6 +113,53 @@ Not supported yet, each with its own error message:
 - `OPEN ... SHARING` / `WITH LOCK`.
 
 `EXEC SQL ... END-EXEC` and friends are kept whole, as `Stmt::Exec { language, body }`.
+
+Names are resolved the way cobc resolves them: a data name, paragraph or section, or file that the
+program uses but never declares is an error (`MOVE ZZ TO A`, `PERFORM NOPARA`). Special registers,
+SPECIAL-NAMES and names from containing programs count as declared. `Options::resolve_names = false`
+turns it off; [`cobfront::visit`](src/visit.rs) is the walk it uses, for any tool that wants to know
+what a program touches.
+
+## Extensions
+
+By default cobfront reads what cobc reads. ferrobol and cobol2rust each grew their own dialect
+before cobfront existed, with tests that depend on it, so each extension is a switch in
+[`Extensions`](src/ext.rs) (`Options::ext`), off by default, and `--ext ferrobol`, `--ext cobol2rust`
+or `--ext all` turns on a tool's set. Where an extension has a standard meaning, the AST holds the
+standard form, so a back end needs no special case and `cobfront print` writes COBOL cobc accepts.
+
+| Switch | Accepts | In the AST | Preset |
+|---|---|---|---|
+| `star_comment_any_column` | `*` comment lines indented anywhere | dropped, like column-7 `*` | ferrobol |
+| `no_column_72` | fixed-format lines past column 72 | read whole (variable format) | both |
+| `dash_comments` | `--` comments, whole-line or after code | dropped | cobol2rust |
+| `bang_equals` | `IF A != B` | `RelOp::Ne` | cobol2rust |
+| `nonreserved` | `STATUS` as a data name | a data name | ferrobol |
+| `implicit_functions` | `LENGTH(X)`, `MAX`, `MIN`, `SUM`, `MEAN`, `INTEGER`, `NUMVAL` without `FUNCTION` | `Operand::Function` (a data item of that name wins) | ferrobol |
+| `top_level_any_level` | `05 A PIC 9.` with no 01 above it | a record of its own | ferrobol |
+| `fd_anywhere` | FD entries in WORKING-STORAGE | `DataDivision::files` | ferrobol |
+| `fd_status` | `FD F STATUS IS S` | `FileDescription::file_status` | ferrobol |
+| `value_any` | `88 C VALUE ANY` | `DataItem::condition_any` | ferrobol |
+| `repeated_occurs` | `OCCURS 3 TIMES OCCURS 4 TIMES` | `occurs` + `inner_occurs` | ferrobol |
+| `chained_subscripts` | `T(I)(J)` | `T(I, J)` | ferrobol |
+| `subtract_without_from` | `SUBTRACT A B GIVING C` | `from` empty: 0 - A - B | ferrobol |
+| `multiply_into_giving` | `MULTIPLY A INTO B GIVING C` | `MULTIPLY A BY B GIVING C` | ferrobol |
+| `compute_trailing_rounded` | `COMPUTE X = A / 3 ROUNDED` | every target ROUNDED | both |
+| `when_alternatives` | `WHEN 20, 30`; `WHEN 1 ALSO 2` with one subject | one condition line each | both |
+| `when_condition` | `WHEN 6 IS GREATER THAN 5` under a value subject | `EvalObject::Cond` | cobol2rust |
+| `unstring_by_size` | `UNSTRING X DELIMITED BY SIZE` | a delimiter with no value | ferrobol |
+| `unstring_counts` | `INTO A B COUNTS IN C1 C2` (Ci = 1 if field i got data) | `Unstring::counts` | cobol2rust |
+| `at_end_paragraph` | `READ F AT END P` | `GO TO P` | cobol2rust |
+| `test_after_last` | `PERFORM UNTIL C WITH TEST AFTER` | `test_after` | cobol2rust |
+| `size_error_on_string` | `ON SIZE ERROR` on STRING/UNSTRING | `HandlerKind::Overflow` | cobol2rust |
+| `search_where` | `SEARCH T VARYING I WHERE cond ...` | one `SearchWhen` | cobol2rust |
+| `search_lenient` | AT END after the WHENs | `at_end` | cobol2rust |
+| `paragraph_ends_sentence` | `GO TO A` then `B.` with no period between | paragraph B (cobc reads a second GO TO name) | both |
+
+Every ferrobol test program parses with `--ext ferrobol` and every cobol2rust example with
+`--ext cobol2rust` (the negative tests that must fail still fail), and `tests/extensions.rs` checks
+each switch both ways. With `Extensions::none()`, the AST of a program cobc accepts is the same as
+with `Extensions::all()`.
 
 ## Adopting it
 

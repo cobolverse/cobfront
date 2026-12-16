@@ -61,6 +61,9 @@ fn run(req: &Value) -> Value {
         Some("variable") => Some(SourceFormat::Variable),
         _ => None,
     };
+    if let Some(e) = req["ext"].as_str().and_then(cobfront::Extensions::preset) {
+        opts.ext = e;
+    }
     let mut loader = MemLoader::default();
     if let Some(books) = req["copybooks"].as_object() {
         for (name, text) in books {

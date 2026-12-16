@@ -6,6 +6,7 @@
 //!         continuation)             PICTURE, EXEC)       REPLACE, :TAG:)
 //! ```
 pub mod diag;
+pub mod ext;
 pub mod lexer;
 pub mod preprocess;
 pub mod source;
@@ -15,7 +16,10 @@ pub mod ast;
 pub mod parser;
 pub mod picture;
 pub mod printer;
+pub mod resolve;
+pub mod visit;
 
+pub use ext::Extensions;
 pub use preprocess::{CopyLoader, FsLoader, MemLoader, Options, Preprocessed};
 
 /// The whole front end, from text to AST.
@@ -40,9 +44,14 @@ impl Parsed {
 /// and is where COPY starts looking.
 pub fn parse_source(text: &str, path: &str, loader: &mut dyn CopyLoader, opts: &Options) -> Parsed {
     let mut pre = preprocess::preprocess(text, path, loader, opts);
-    let (unit, pdiags) = parser::parse(&pre.tokens);
+    let (unit, pdiags) = parser::parse_with(&pre.tokens, &opts.ext);
     let mut diagnostics = std::mem::take(&mut pre.diagnostics);
     diagnostics.extend(pdiags);
+    if opts.resolve_names {
+        // a missing copybook's names are unknown, so only procedures and files are checked
+        let complete = pre.copies.iter().all(|c| c.file.is_some());
+        diagnostics.extend(resolve::check_names_with(&unit, complete));
+    }
     Parsed { unit, pre, diagnostics }
 }
 

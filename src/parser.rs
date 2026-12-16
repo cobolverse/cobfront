@@ -10,6 +10,7 @@ use std::collections::HashSet;
 
 use crate::ast::*;
 use crate::diag::{Diagnostic, Pos};
+use crate::ext::Extensions;
 use crate::lexer::{TokKind, Token};
 use crate::picture;
 
@@ -441,11 +442,23 @@ pub struct Parser<'a> {
     class_names: HashSet<String>,
     mnemonics: HashSet<String>,
     currency: char,
+    ext: Extensions,
+    /// Every data name declared so far (for `implicit_functions` and `at_end_paragraph`).
+    data_names: HashSet<String>,
+    /// SELECT and FD/SD names seen so far.
+    file_names_declared: HashSet<String>,
+    in_procedure: bool,
 }
 
 /// Parse preprocessed tokens into a [`SourceUnit`].
 pub fn parse(tokens: &[Token]) -> (SourceUnit, Vec<Diagnostic>) {
+    parse_with(tokens, &Extensions::default())
+}
+
+/// Parse with extensions (see [`Extensions`]).
+pub fn parse_with(tokens: &[Token], ext: &Extensions) -> (SourceUnit, Vec<Diagnostic>) {
     let mut p = Parser::new(tokens);
+    p.ext = ext.clone();
     let u = p.source_unit();
     (u, p.diags)
 }
@@ -453,7 +466,7 @@ pub fn parse(tokens: &[Token]) -> (SourceUnit, Vec<Diagnostic>) {
 fn rel_from_op(s: &str) -> Option<RelOp> {
     Some(match s {
         "=" => RelOp::Eq,
-        "<>" => RelOp::Ne,
+        "<>" | "!=" => RelOp::Ne,
         "<" => RelOp::Lt,
         "<=" => RelOp::Le,
         ">" => RelOp::Gt,
@@ -481,6 +494,10 @@ impl<'a> Parser<'a> {
             class_names: HashSet::new(),
             mnemonics: HashSet::new(),
             currency: '$',
+            ext: Extensions::default(),
+            data_names: HashSet::new(),
+            file_names_declared: HashSet::new(),
+            in_procedure: false,
         }
     }
 
@@ -583,8 +600,8 @@ impl<'a> Parser<'a> {
         s
     }
 
-    fn is_reserved(w: &str) -> bool {
-        RESERVED.contains(&w)
+    fn is_reserved(&self, w: &str) -> bool {
+        RESERVED.contains(&w) && !self.ext.nonreserved.iter().any(|n| n == w)
     }
     fn at_verb(&self) -> bool {
         let t = self.peek();
@@ -683,12 +700,11 @@ impl<'a> Parser<'a> {
                     .push(Diagnostic::error(t.pos, "cobfront: PROGRAM-ID needs a name")),
             }
             self.i += 1;
-            if self.eat("AS") {
-                if self.at_kind(TokKind::Literal) {
+            if self.eat("AS")
+                && self.at_kind(TokKind::Literal) {
                     prog.external_name = Some(self.peek().value.clone());
                     self.i += 1;
                 }
-            }
             self.eat("IS");
             while let Some(a) = self.eat_any(&["COMMON", "INITIAL", "RECURSIVE"]) {
                 prog.attributes.push(a);
@@ -765,6 +781,7 @@ impl<'a> Parser<'a> {
         }
         if self.at("PROCEDURE") && self.at_k(1, "DIVISION") {
             prog.procedure = Some(self.procedure_division());
+            self.in_procedure = false;
         }
         while self.at_program_start() {
             let n = self.program();
@@ -959,7 +976,7 @@ impl<'a> Parser<'a> {
                     }
                     // a mnemonic entry starts with `word IS word`
                     if t.kind == TokKind::Word
-                        && !Self::is_reserved(&t.up)
+                        && !self.is_reserved(&t.up)
                         && self.at_k(1, "IS")
                         && self.peek_at(2).kind == TokKind::Word
                         && parts.len() > 3
@@ -1018,6 +1035,7 @@ impl<'a> Parser<'a> {
         self.expect("SELECT")?;
         let optional = self.eat("OPTIONAL");
         let name = self.peek().up.clone();
+        self.file_names_declared.insert(name.clone());
         self.i += 1;
         let mut s = SelectEntry {
             name,
@@ -1179,6 +1197,11 @@ impl<'a> Parser<'a> {
                 if self.at_data_end() {
                     return;
                 }
+                if self.ext.fd_anywhere && (self.at("FD") || self.at("SD")) {
+                    let f = self.file_description();
+                    dd.files.push(f);
+                    continue;
+                }
                 let d = Diagnostic::error(
                     self.pos(),
                     format!("cobfront: expected a DATA DIVISION section, found {}", self.found()),
@@ -1226,6 +1249,7 @@ impl<'a> Parser<'a> {
         let sort = self.at("SD");
         self.i += 1;
         let name = self.peek().up.clone();
+        self.file_names_declared.insert(name.clone());
         self.i += 1;
         let mut f = FileDescription {
             name,
@@ -1238,6 +1262,7 @@ impl<'a> Parser<'a> {
             label_records: None,
             linage: None,
             other: vec![],
+            file_status: None,
             records: vec![],
             pos,
         };
@@ -1297,6 +1322,14 @@ impl<'a> Parser<'a> {
                 self.i += 1;
             } else if self.eat("LINAGE") {
                 f.linage = Some(self.raw_until(&|p: &Parser| p.at_period()));
+            } else if self.ext.fd_status && (self.at("STATUS") || self.at("FILE") && self.at_k(1, "STATUS")) {
+                self.eat("FILE");
+                self.i += 1;
+                self.eat("IS");
+                match self.ident() {
+                    Ok(id) => f.file_status = Some(id),
+                    Err(d) => self.diags.push(d),
+                }
             } else if self.at("IS") || self.at("EXTERNAL") || self.at("GLOBAL") {
                 self.eat("IS");
                 let w = self.peek().up.clone();
@@ -1398,7 +1431,7 @@ impl<'a> Parser<'a> {
                             break;
                         }
                     }
-                    if lv != 1 && stack.is_empty() {
+                    if lv != 1 && stack.is_empty() && !self.ext.top_level_any_level {
                         self.diags.push(Diagnostic::error(
                             it.pos,
                             format!("cobfront: level {:02} item is not under an 01 or 77", lvl),
@@ -1511,7 +1544,8 @@ impl<'a> Parser<'a> {
             let w = self.peek().up.clone();
             if w == "FILLER" {
                 self.i += 1;
-            } else if !Self::is_reserved(&w) && !USAGE_WORDS.contains(&w.as_str()) {
+            } else if !self.is_reserved(&w) && !USAGE_WORDS.contains(&w.as_str()) {
+                self.data_names.insert(w.clone());
                 it.name = Some(w);
                 self.i += 1;
             }
@@ -1558,7 +1592,10 @@ impl<'a> Parser<'a> {
             } else if self.at("VALUE") || self.at("VALUES") {
                 self.i += 1;
                 self.eat_any(&["IS", "ARE"]);
-                if level == 88 {
+                if level == 88 && self.ext.value_any && self.at("ANY") {
+                    self.i += 1;
+                    it.condition_any = true;
+                } else if level == 88 {
                     loop {
                         let from = self.value()?;
                         let thru = if self.eat("THRU") || self.eat("THROUGH") {
@@ -1585,8 +1622,17 @@ impl<'a> Parser<'a> {
                 self.expect("FALSE")?;
                 self.eat("IS");
                 it.false_value = Some(self.value()?);
-            } else if self.eat("OCCURS") {
-                it.occurs = Some(self.occurs()?);
+            } else if self.at("OCCURS") {
+                let p = self.pos();
+                self.i += 1;
+                let o = self.occurs()?;
+                if it.occurs.is_none() {
+                    it.occurs = Some(o);
+                } else if self.ext.repeated_occurs {
+                    it.inner_occurs.push(o);
+                } else {
+                    return Err(Diagnostic::error(p, "cobfront: OCCURS given twice for one item"));
+                }
             } else if self.at("SIGN") || self.at("LEADING") || self.at("TRAILING") {
                 self.eat("SIGN");
                 self.eat("IS");
@@ -1615,12 +1661,11 @@ impl<'a> Parser<'a> {
                 continue; // IS EXTERNAL / IS GLOBAL
             } else if self.eat("EXTERNAL") {
                 it.external = true;
-                if self.eat("AS") {
-                    if self.at_kind(TokKind::Literal) {
+                if self.eat("AS")
+                    && self.at_kind(TokKind::Literal) {
                         it.external_name = Some(self.peek().value.clone());
                         self.i += 1;
                     }
-                }
             } else if self.eat("GLOBAL") {
                 it.global = true;
             } else if self.eat("BASED") {
@@ -1649,7 +1694,7 @@ impl<'a> Parser<'a> {
             }
         }
         self.expect_period()?;
-        if level == 88 && it.condition_values.is_empty() {
+        if level == 88 && it.condition_values.is_empty() && !it.condition_any {
             self.diags
                 .push(Diagnostic::error(pos, "cobfront: level 88 without VALUE"));
         }
@@ -1715,7 +1760,7 @@ impl<'a> Parser<'a> {
                 o.keys.push((asc, keys));
             } else if self.eat("INDEXED") {
                 self.eat("BY");
-                while self.at_kind(TokKind::Word) && !Self::is_reserved(&self.peek().up) {
+                while self.at_kind(TokKind::Word) && !self.is_reserved(&self.peek().up) {
                     o.indexed_by.push(self.peek().up.clone());
                     self.i += 1;
                 }
@@ -1737,6 +1782,7 @@ impl<'a> Parser<'a> {
     fn procedure_division(&mut self) -> ProcedureDivision {
         let pos = self.pos();
         self.i += 2;
+        self.in_procedure = true;
         let mut pd = ProcedureDivision {
             using: vec![],
             returning: None,
@@ -1820,7 +1866,7 @@ impl<'a> Parser<'a> {
         let t = self.peek();
         matches!(t.kind, TokKind::Word | TokKind::Number)
             && self.peek_at(1).kind == TokKind::Period
-            && !(t.kind == TokKind::Word && (VERBS.contains(&t.up.as_str()) || Self::is_reserved(&t.up)))
+            && !(t.kind == TokKind::Word && (VERBS.contains(&t.up.as_str()) || self.is_reserved(&t.up)))
     }
 
     fn sections(&mut self, declaratives: bool) -> Vec<Section> {
@@ -1921,6 +1967,9 @@ impl<'a> Parser<'a> {
             if self.at_procedure_end() || self.at_section_header() {
                 break;
             }
+            if self.at_unterminated_paragraph() && self.at_paragraph_header() {
+                break;
+            }
             // something that is not a statement: report it and skip it
             let d = Diagnostic::error(
                 self.pos(),
@@ -1939,6 +1988,7 @@ impl<'a> Parser<'a> {
                 .join(" ");
             stmts.push(Statement {
                 pos: self.t[start].pos,
+                end: self.last_pos(start),
                 stmt: Stmt::Unparsed {
                     verb: String::new(),
                     text,
@@ -1957,13 +2007,26 @@ impl<'a> Parser<'a> {
         v
     }
 
+    /// Where the last token consumed since `start` begins.
+    fn last_pos(&self, start: usize) -> Pos {
+        if self.i > start {
+            self.t[(self.i - 1).min(self.t.len() - 1)].pos
+        } else {
+            self.t.get(start).map(|t| t.pos).unwrap_or_default()
+        }
+    }
+
     fn statement(&mut self) -> Statement {
         let pos = self.pos();
         let start = self.i;
         let verb = self.peek().up.clone();
         let r = self.statement_inner();
         match r {
-            Ok(stmt) => Statement { pos, stmt },
+            Ok(stmt) => Statement {
+                pos,
+                end: self.last_pos(start),
+                stmt,
+            },
             Err(d) => {
                 self.diags.push(d);
                 if self.i <= start {
@@ -1983,6 +2046,7 @@ impl<'a> Parser<'a> {
                     .join(" ");
                 Statement {
                     pos,
+                    end: self.last_pos(start),
                     stmt: Stmt::Unparsed { verb, text },
                 }
             }
@@ -2194,11 +2258,27 @@ impl<'a> Parser<'a> {
                     break;
                 }
             }
+            // extension: ON SIZE ERROR on STRING/UNSTRING is ON OVERFLOW
+            if kind.is_none()
+                && self.ext.size_error_on_string
+                && kinds == [HandlerKind::Overflow]
+                && (self.at("SIZE") || self.at("ON") && self.at_k(1, "SIZE"))
+            {
+                self.eat("ON");
+                if self.at("SIZE") && self.at_k(1, "ERROR") {
+                    self.i += 2;
+                    kind = Some(HandlerKind::Overflow);
+                }
+            }
             let Some(kind) = kind else {
                 self.i = save;
                 break;
             };
-            let body = self.stmt_list();
+            let body = if kind == HandlerKind::AtEnd {
+                self.at_end_body()
+            } else {
+                self.stmt_list()
+            };
             v.push(Handler { kind, not, body });
         }
         self.eat(end);
@@ -2209,7 +2289,22 @@ impl<'a> Parser<'a> {
 
     fn is_ident_start(&self) -> bool {
         let t = self.peek();
-        t.kind == TokKind::Word && !Self::is_reserved(&t.up) && !VERBS.contains(&t.up.as_str())
+        t.kind == TokKind::Word
+            && !self.is_reserved(&t.up)
+            && !VERBS.contains(&t.up.as_str())
+            && !self.at_unterminated_paragraph()
+            && !(self.ext.unstring_counts && t.up == "COUNTS" && !self.data_names.contains("COUNTS"))
+    }
+
+    /// Extension `paragraph_ends_sentence`: `P.` where P is not a data or file name.
+    fn at_unterminated_paragraph(&self) -> bool {
+        let t = self.peek();
+        self.ext.paragraph_ends_sentence
+            && self.in_procedure
+            && matches!(t.kind, TokKind::Word | TokKind::Number)
+            && self.peek_at(1).kind == TokKind::Period
+            && !self.data_names.contains(&t.up)
+            && !self.file_names_declared.contains(&t.up)
     }
 
     fn is_operand_start(&self) -> bool {
@@ -2222,15 +2317,61 @@ impl<'a> Parser<'a> {
                     || t.up == "ALL"
                     || t.up == "FUNCTION"
                     || ((t.up == "LENGTH" || t.up == "ADDRESS") && self.at_k(1, "OF"))
+                    || self.at_implicit_function()
             }
             _ => false,
         }
     }
 
+    /// Extension: `LENGTH(X)`, an intrinsic function without `FUNCTION`.
+    fn at_implicit_function(&self) -> bool {
+        let t = self.peek();
+        t.kind == TokKind::Word
+            && self.peek_at(1).kind == TokKind::LParen
+            && self.ext.implicit_functions.contains(&t.up)
+            && !self.data_names.contains(&t.up)
+    }
+
+    /// Extension: a bare paragraph name as the whole of an AT END phrase.
+    fn at_bare_paragraph(&self) -> bool {
+        if !self.ext.at_end_paragraph {
+            return false;
+        }
+        let t = self.peek();
+        if !matches!(t.kind, TokKind::Word | TokKind::Number)
+            || (t.kind == TokKind::Word && (self.is_reserved(&t.up) || VERBS.contains(&t.up.as_str())))
+            || self.data_names.contains(&t.up)
+        {
+            return false;
+        }
+        let n = self.peek_at(1);
+        self.i + 1 >= self.t.len()
+            || n.kind == TokKind::Period
+            || (n.kind == TokKind::Word
+                && (n.up.starts_with("END-") || n.up == "NOT" || n.up == "WHEN" || VERBS.contains(&n.up.as_str())))
+    }
+
+    /// The body of an AT END phrase: statements, or (extension) a paragraph to go to.
+    fn at_end_body(&mut self) -> Vec<Statement> {
+        if self.at_bare_paragraph() {
+            let t = self.peek().clone();
+            self.i += 1;
+            return vec![Statement {
+                pos: t.pos,
+                end: t.pos,
+                stmt: Stmt::GoTo {
+                    targets: vec![t.up],
+                    depending: None,
+                },
+            }];
+        }
+        self.stmt_list()
+    }
+
     /// A procedure name: a word or a number (`100-START`, `0100`), with `OF section`.
     fn name_word(&mut self) -> PResult<String> {
         let t = self.peek().clone();
-        if !matches!(t.kind, TokKind::Word | TokKind::Number) || (t.kind == TokKind::Word && Self::is_reserved(&t.up)) {
+        if !matches!(t.kind, TokKind::Word | TokKind::Number) || (t.kind == TokKind::Word && self.is_reserved(&t.up)) {
             return self.err(format!("cobfront: expected a name, found {}", self.found()));
         }
         self.i += 1;
@@ -2276,6 +2417,18 @@ impl<'a> Parser<'a> {
                 }
             }
             self.i += 1;
+            // extension: T(I)(J) is T(I, J)
+            while self.ext.chained_subscripts && self.at_kind(TokKind::LParen) && !self.paren_has_colon() {
+                self.i += 1;
+                while !self.at_kind(TokKind::RParen) {
+                    if self.eof() {
+                        return self.err("cobfront: subscript list is not closed");
+                    }
+                    let e = self.expr()?;
+                    id.subscripts.push(Subscript::Expr { expr: e });
+                }
+                self.i += 1;
+            }
             if self.at_kind(TokKind::LParen) && self.paren_has_colon() {
                 id.refmod = Some(self.refmod()?);
             }
@@ -2388,8 +2541,10 @@ impl<'a> Parser<'a> {
                 if let Some(f) = self.figurative() {
                     return Ok(Operand::Figurative { fig: f });
                 }
-                if self.at("FUNCTION") {
-                    self.i += 1;
+                if self.at("FUNCTION") || self.at_implicit_function() {
+                    if self.at("FUNCTION") {
+                        self.i += 1;
+                    }
                     let name = self.peek().up.clone();
                     if self.peek().kind != TokKind::Word {
                         return self.err("cobfront: FUNCTION needs a function name");
@@ -2959,7 +3114,7 @@ impl<'a> Parser<'a> {
             }
         } else if add && !self.at("GIVING") {
             return self.err(format!("cobfront: expected TO or GIVING, found {}", self.found()));
-        } else if !add {
+        } else if !add && !(self.ext.subtract_without_from && self.at("GIVING")) {
             return self.err(format!("cobfront: expected FROM, found {}", self.found()));
         }
         if self.eat("GIVING") {
@@ -2988,9 +3143,15 @@ impl<'a> Parser<'a> {
 
     fn s_multiply(&mut self) -> PResult<Stmt> {
         let operand = self.operand()?;
-        self.expect("BY")?;
+        let into = self.ext.multiply_into_giving && self.eat("INTO");
+        if !into {
+            self.expect("BY")?;
+        }
         let save = self.i;
         let second = self.operand()?;
+        if into && !self.at("GIVING") {
+            return self.err("cobfront: MULTIPLY ... INTO needs GIVING");
+        }
         if self.at("GIVING") {
             self.i += 1;
             let giving = self.targets()?;
@@ -3077,6 +3238,15 @@ impl<'a> Parser<'a> {
             self.i += 1;
         }
         let expr = self.expr()?;
+        let mut targets = targets;
+        if self.ext.compute_trailing_rounded && self.at("ROUNDED") {
+            let r = self.rounded();
+            for t in targets.iter_mut() {
+                if t.rounded.is_none() {
+                    t.rounded = r.clone();
+                }
+            }
+        }
         let handlers = self.handlers(&[HandlerKind::SizeError], "END-COMPUTE")?;
         Ok(Stmt::Compute {
             targets,
@@ -3189,6 +3359,15 @@ impl<'a> Parser<'a> {
                 objs.push(self.eval_object(subj)?);
             }
             pending.push(objs);
+            // extension: WHEN 20, 30 (and WHEN 20 ALSO 30 with one subject) are alternatives
+            while self.ext.when_alternatives
+                && subjects.len() == 1
+                && (self.at("ALSO") || self.is_operand_start() && !self.at_verb())
+            {
+                self.eat("ALSO");
+                let o = self.eval_object(&subjects[0])?;
+                pending.push(vec![o]);
+            }
             if self.at("WHEN") {
                 continue;
             }
@@ -3226,6 +3405,24 @@ impl<'a> Parser<'a> {
             EvalSubject::Expr { .. } => {
                 let not = self.eat("NOT");
                 let from = self.expr()?;
+                // extension: WHEN 6 IS GREATER THAN 5, a condition of its own
+                if self.ext.when_condition
+                    && !not
+                    && (self.at("IS") && self.peek_at(1).kind != TokKind::Literal || self.at_relop())
+                {
+                    let save = self.i;
+                    self.eat("IS");
+                    let neg = self.eat("NOT");
+                    if self.at_relop() {
+                        let op = self.relop()?;
+                        let op = if neg { op.negate() } else { op };
+                        let right = self.expr()?;
+                        return Ok(EvalObject::Cond {
+                            cond: Cond::Relation { left: from, op, right },
+                        });
+                    }
+                    self.i = save;
+                }
                 let thru = if self.eat("THRU") || self.eat("THROUGH") {
                     Some(self.expr()?)
                 } else {
@@ -3240,7 +3437,7 @@ impl<'a> Parser<'a> {
         let mut target = None;
         let is_proc = {
             let t = self.peek();
-            let wordish = (t.kind == TokKind::Word && !Self::is_reserved(&t.up) && !VERBS.contains(&t.up.as_str()))
+            let wordish = (t.kind == TokKind::Word && !self.is_reserved(&t.up) && !VERBS.contains(&t.up.as_str()))
                 || t.kind == TokKind::Number;
             let k1 = self.peek_at(1);
             wordish
@@ -3298,10 +3495,9 @@ impl<'a> Parser<'a> {
             if self.eat("EXIT") {
                 return Ok(PerformKind::Forever);
             }
-            return Ok(PerformKind::Until {
-                test_after,
-                cond: self.cond()?,
-            });
+            let cond = self.cond()?;
+            let test_after = self.trailing_test(test_after)?;
+            return Ok(PerformKind::Until { test_after, cond });
         }
         if self.eat("VARYING") {
             let mut clauses = vec![];
@@ -3318,6 +3514,7 @@ impl<'a> Parser<'a> {
                     break;
                 }
             }
+            let test_after = self.trailing_test(test_after)?;
             return Ok(PerformKind::Varying { test_after, clauses });
         }
         if self.is_operand_start() && !self.at_verb() {
@@ -3334,6 +3531,20 @@ impl<'a> Parser<'a> {
         Ok(PerformKind::Once)
     }
 
+    /// Extension: `WITH TEST AFTER|BEFORE` after the loop condition.
+    fn trailing_test(&mut self, test_after: bool) -> PResult<bool> {
+        if self.ext.test_after_last && (self.at("WITH") && self.at_k(1, "TEST") || self.at("TEST")) {
+            self.eat("WITH");
+            self.i += 1;
+            return match self.eat_any(&["BEFORE", "AFTER"]).as_deref() {
+                Some("AFTER") => Ok(true),
+                Some(_) => Ok(false),
+                None => self.err("cobfront: WITH TEST needs BEFORE or AFTER"),
+            };
+        }
+        Ok(test_after)
+    }
+
     fn s_goto(&mut self) -> PResult<Stmt> {
         self.eat("TO");
         let mut targets = vec![];
@@ -3341,6 +3552,10 @@ impl<'a> Parser<'a> {
             && !self.at("DEPENDING")
             && !self.at_boundary()
         {
+            // extension: `GO TO A` then a paragraph header `B.` (several names need DEPENDING)
+            if !targets.is_empty() && self.ext.paragraph_ends_sentence && self.peek_at(1).kind == TokKind::Period {
+                break;
+            }
             targets.push(self.proc_name()?);
         }
         let depending = if self.eat("DEPENDING") {
@@ -3525,10 +3740,15 @@ impl<'a> Parser<'a> {
             self.eat("BY");
             loop {
                 let all = self.eat("ALL");
-                delimiters.push(UnstringDelim {
-                    all,
-                    value: self.operand()?,
-                });
+                if !all && self.ext.unstring_by_size && self.at("SIZE") {
+                    self.i += 1;
+                    delimiters.push(UnstringDelim { all, value: None });
+                } else {
+                    delimiters.push(UnstringDelim {
+                        all,
+                        value: Some(self.operand()?),
+                    });
+                }
                 if !self.eat("OR") {
                     break;
                 }
@@ -3554,6 +3774,14 @@ impl<'a> Parser<'a> {
                 count_in,
             });
         }
+        let mut counts = vec![];
+        if self.ext.unstring_counts && self.at("COUNTS") {
+            self.i += 1;
+            self.eat("IN");
+            while self.is_ident_start() {
+                counts.push(self.ident()?);
+            }
+        }
         let mut pointer = None;
         let mut tallying = None;
         loop {
@@ -3575,6 +3803,7 @@ impl<'a> Parser<'a> {
             into,
             pointer,
             tallying,
+            counts,
             handlers,
         })
     }
@@ -3775,13 +4004,23 @@ impl<'a> Parser<'a> {
         let all = self.eat("ALL");
         let table = self.ident()?;
         let varying = if self.eat("VARYING") { Some(self.ident()?) } else { None };
+        let at_at_end = |p: &Parser| p.at("AT") && p.at_k(1, "END") || p.at("END") && !p.at_k(1, "PROGRAM");
         let mut at_end = None;
-        if self.at("AT") && self.at_k(1, "END") || self.at("END") {
+        if at_at_end(self) {
             self.eat("AT");
             self.i += 1;
-            at_end = Some(self.stmt_list());
+            at_end = Some(self.at_end_body());
         }
         let mut whens = vec![];
+        // extension: SEARCH T WHERE cond statements (or KEY IS cond)
+        if self.ext.search_where && (self.at("WHERE") || self.at("KEY") && self.at_k(1, "IS")) {
+            if !self.eat("WHERE") {
+                self.i += 2;
+            }
+            let cond = self.cond()?;
+            let body = self.stmt_list();
+            whens.push(SearchWhen { cond, body: Some(body) });
+        }
         while self.eat("WHEN") {
             let cond = self.cond()?;
             let body = match self.branch()? {
@@ -3789,6 +4028,12 @@ impl<'a> Parser<'a> {
                 Branch::Statements { body } => Some(body),
             };
             whens.push(SearchWhen { cond, body });
+        }
+        // extension: AT END after the WHENs
+        if at_end.is_none() && (self.ext.search_lenient || self.ext.search_where) && at_at_end(self) {
+            self.eat("AT");
+            self.i += 1;
+            at_end = Some(self.at_end_body());
         }
         if whens.is_empty() {
             return self.err("cobfront: SEARCH needs a WHEN");
@@ -4075,6 +4320,8 @@ mod tests {
                 format: Some(SourceFormat::Free),
                 ..Default::default()
             },
+            // these tests are about syntax: P1 and P2 needn't exist
+            resolve_names: false,
             ..Default::default()
         };
         crate::parse_source(src, "t.cbl", &mut MemLoader::default(), &opts)

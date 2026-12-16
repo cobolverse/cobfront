@@ -26,6 +26,11 @@ jobs:
           tools/web/build-site.sh build/site
           node tools/web/check-site.mjs build/site
           tools/web/check-examples.sh
+      - name: ferrobol and cobol2rust programs parse with their extensions
+        run: |
+          git clone --depth 1 https://github.com/iladin/ferrobol /tmp/ferrobol
+          git clone --depth 1 https://github.com/iladin/cobol2rust /tmp/cobol2rust
+          tools/check-tools.sh /tmp/ferrobol /tmp/cobol2rust
       - name: Round trip 100 crustsmith programs
         run: |
           git clone --depth 1 https://github.com/iladin/crustsmith /tmp/crustsmith
