@@ -69,6 +69,10 @@ pub struct Extensions {
     pub unstring_by_size: bool,
     /// `AT END para-name` (READ, RETURN, SEARCH): GO TO that paragraph.
     pub at_end_paragraph: bool,
+    /// `READ F AT END MOVE 1 TO E` then more statements: the AT END phrase
+    /// holds only the one statement after it (ferrobol), not everything up
+    /// to the period or END-READ.
+    pub at_end_one_statement: bool,
     /// `PERFORM UNTIL c WITH TEST AFTER` and `PERFORM VARYING ... UNTIL c
     /// WITH TEST AFTER`: the TEST phrase after the loop condition.
     pub test_after_last: bool,
@@ -108,6 +112,7 @@ impl Extensions {
             fd_anywhere: true,
             fd_status: true,
             paragraph_ends_sentence: true,
+            at_end_one_statement: true,
             value_any: true,
             repeated_occurs: true,
             chained_subscripts: true,
@@ -168,6 +173,7 @@ impl Extensions {
             when_condition: true,
             unstring_by_size: true,
             at_end_paragraph: true,
+            at_end_one_statement: true,
             test_after_last: true,
             size_error_on_string: true,
             search_where: true,

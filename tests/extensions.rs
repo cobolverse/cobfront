@@ -294,6 +294,19 @@ fn at_end_paragraph() {
 }
 
 #[test]
+fn at_end_one_statement() {
+    let src = "       IDENTIFICATION DIVISION.\n       PROGRAM-ID. T.\n       DATA DIVISION.\n       FILE SECTION.\n       FD F.\n       01 R PIC X(4).\n       WORKING-STORAGE SECTION.\n       01 E PIC 9.\n       PROCEDURE DIVISION.\n           OPEN INPUT F\n           READ F AT END MOVE 1 TO E\n           DISPLAY R\n           STOP RUN.\n";
+    let count = |ext| {
+        let p = ok(src, ext);
+        let pd = p.procedure.as_ref().unwrap();
+        pd.sections[0].paragraphs[0].sentences[0].statements.len()
+    };
+    // standard: DISPLAY and STOP RUN are part of AT END
+    assert_eq!(count(Extensions::none()), 2);
+    assert_eq!(count(Extensions::ferrobol()), 4);
+}
+
+#[test]
 fn test_after_last() {
     let p = both(
         AB,

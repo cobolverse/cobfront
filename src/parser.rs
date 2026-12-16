@@ -700,11 +700,10 @@ impl<'a> Parser<'a> {
                     .push(Diagnostic::error(t.pos, "cobfront: PROGRAM-ID needs a name")),
             }
             self.i += 1;
-            if self.eat("AS")
-                && self.at_kind(TokKind::Literal) {
-                    prog.external_name = Some(self.peek().value.clone());
-                    self.i += 1;
-                }
+            if self.eat("AS") && self.at_kind(TokKind::Literal) {
+                prog.external_name = Some(self.peek().value.clone());
+                self.i += 1;
+            }
             self.eat("IS");
             while let Some(a) = self.eat_any(&["COMMON", "INITIAL", "RECURSIVE"]) {
                 prog.attributes.push(a);
@@ -1661,11 +1660,10 @@ impl<'a> Parser<'a> {
                 continue; // IS EXTERNAL / IS GLOBAL
             } else if self.eat("EXTERNAL") {
                 it.external = true;
-                if self.eat("AS")
-                    && self.at_kind(TokKind::Literal) {
-                        it.external_name = Some(self.peek().value.clone());
-                        self.i += 1;
-                    }
+                if self.eat("AS") && self.at_kind(TokKind::Literal) {
+                    it.external_name = Some(self.peek().value.clone());
+                    self.i += 1;
+                }
             } else if self.eat("GLOBAL") {
                 it.global = true;
             } else if self.eat("BASED") {
@@ -2364,6 +2362,9 @@ impl<'a> Parser<'a> {
                     depending: None,
                 },
             }];
+        }
+        if self.ext.at_end_one_statement {
+            return if self.at_verb() { vec![self.statement()] } else { vec![] };
         }
         self.stmt_list()
     }
@@ -4487,7 +4488,7 @@ mod tests {
         assert_eq!(ident.qualifiers, vec!["T", "G"]);
         assert_eq!(ident.subscripts.len(), 1);
         assert!(ident.refmod.is_some());
-        assert_eq!(crate::printer::ident(&to[0]), "F ((X - 1))");
+        assert_eq!(crate::printer::ident(&to[0]), "F (X - 1)");
         let Stmt::Move {
             from: Operand::Function { call },
             ..

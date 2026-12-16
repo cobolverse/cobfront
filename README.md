@@ -150,6 +150,7 @@ standard form, so a back end needs no special case and `cobfront print` writes C
 | `unstring_by_size` | `UNSTRING X DELIMITED BY SIZE` | a delimiter with no value | ferrobol |
 | `unstring_counts` | `INTO A B COUNTS IN C1 C2` (Ci = 1 if field i got data) | `Unstring::counts` | cobol2rust |
 | `at_end_paragraph` | `READ F AT END P` | `GO TO P` | cobol2rust |
+| `at_end_one_statement` | `AT END MOVE 1 TO E` then more statements | AT END holds only the one statement | ferrobol |
 | `test_after_last` | `PERFORM UNTIL C WITH TEST AFTER` | `test_after` | cobol2rust |
 | `size_error_on_string` | `ON SIZE ERROR` on STRING/UNSTRING | `HandlerKind::Overflow` | cobol2rust |
 | `search_where` | `SEARCH T VARYING I WHERE cond ...` | one `SearchWhen` | cobol2rust |
