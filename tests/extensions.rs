@@ -400,3 +400,34 @@ fn presets_dont_change_standard_programs() {
     let b = ok(&src, Extensions::all());
     assert_eq!(a, b);
 }
+
+#[test]
+fn exit_section_is_a_statement_not_a_header() {
+    // `EXIT SECTION.` once read as the header of a section named EXIT
+    let p = ok(&program(AB, "DISPLAY A\nEXIT SECTION.\nDISPLAY B"), Extensions::none());
+    let pd = p.procedure.as_ref().unwrap();
+    assert_eq!(pd.sections.len(), 1);
+    assert!(matches!(
+        stmts(&p)[1],
+        Stmt::Exit {
+            kind: ExitKind::Section
+        }
+    ));
+}
+
+#[test]
+fn an_index_name_does_not_start_a_paragraph() {
+    let p = ok(
+        &program(
+            "01 T.\n   05 E PIC X OCCURS 3 INDEXED BY IX.",
+            "SET IX TO 1\nDISPLAY \"at \" IX.",
+        ),
+        Extensions::cobol2rust(),
+    );
+    let pd = p.procedure.as_ref().unwrap();
+    assert_eq!(pd.sections[0].paragraphs.len(), 1);
+    let Stmt::Display { items, .. } = &stmts(&p)[1] else {
+        panic!()
+    };
+    assert_eq!(items.len(), 2);
+}
