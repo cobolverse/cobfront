@@ -12,6 +12,9 @@ bytes --source--> program text --lexer--> text-words --preprocess--> tokens --pa
        >>SOURCE, $SET             comment entries       LEADING/TRAILING, :TAG:
 ```
 
+**Try it in your browser: [iladin.github.io/cobfront](https://iladin.github.io/cobfront/)**. The
+playground there is this parser compiled to WebAssembly, with the examples below and the test programs.
+
 It is a Rust library with no dependencies (serde is an optional feature, so it builds for
 `wasm32-unknown-unknown` the way ferrobol's playground needs) and a command-line tool that
 prints the AST as JSON for tools that aren't written in Rust.
@@ -128,6 +131,15 @@ Not supported yet, each with its own error message:
 - A copybook is read in the source format in effect at its COPY statement, not its own guess:
   cobolc's free-format runtime copies `cobolc-fop.cpy`, which looks like fixed format.
 - A continued literal keeps the trailing spaces of its first line up to column 72.
+
+## The site
+
+`web/site` is the GitHub Pages site and `web/wasm` wraps the library for the browser (plain
+`extern "C"` functions, JSON in and out, no bindings generator). `tools/web/build-site.sh` builds both
+into `build/site`; `tools/web/check-site.mjs` parses every example with the WebAssembly build and checks
+that each reprint parses again to the same text; `tools/web/check-examples.sh` checks the hand-written
+examples' output under cobc. `.github/workflows/pages.yml` deploys `main` (Settings > Pages > Source:
+GitHub Actions). To look at it locally: `tools/web/build-site.sh && python3 -m http.server -d build/site`.
 
 ## License
 
