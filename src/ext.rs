@@ -24,6 +24,9 @@ pub struct Extensions {
     /// `--` at the start of a line or after a space, outside a literal,
     /// comments out the rest of the line.
     pub dash_comments: bool,
+    /// Free format: a line whose first non-blank character is `*` (not `*>`)
+    /// in column 1 or column 7 is a comment, as in a fixed-format program.
+    pub free_star_comment: bool,
 
     // ---- words and operators
     /// `!=` is `<>`.
@@ -130,6 +133,7 @@ impl Extensions {
         Extensions {
             no_column_72: true,
             dash_comments: true,
+            free_star_comment: true,
             bang_equals: true,
             compute_trailing_rounded: true,
             when_alternatives: true,
@@ -157,6 +161,7 @@ impl Extensions {
             star_comment_any_column: true,
             no_column_72: true,
             dash_comments: true,
+            free_star_comment: true,
             bang_equals: true,
             nonreserved,
             implicit_functions,

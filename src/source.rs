@@ -46,6 +46,8 @@ pub struct ReadOptions {
     pub no_column_72: bool,
     /// Extension: `--` comments.
     pub dash_comments: bool,
+    /// Extension: free format, `*` (not `*>`) in column 1 or 7 starts a comment line.
+    pub free_star_comment: bool,
 }
 
 impl Default for ReadOptions {
@@ -57,6 +59,7 @@ impl Default for ReadOptions {
             star_comment_any_column: false,
             no_column_72: false,
             dash_comments: false,
+            free_star_comment: false,
         }
     }
 }
@@ -293,16 +296,28 @@ pub fn read_source(text: &str, file: u32, opts: &ReadOptions, diags: &mut Vec<Di
             continue;
         }
 
-        // directives
+        if opts.free_star_comment
+            && fmt == SourceFormat::Free
+            && line[fi] == '*'
+            && line.get(fi + 1) != Some(&'>')
+            && (fi == 0 || fi == 6)
+        {
+            continue;
+        }
+
+        // directives. In fixed format a `$` directive is the first thing
+        // from column 7 on, as cobc reads it, whatever columns 1-6 hold.
+        let dollar_at = match fmt {
+            SourceFormat::Free => (fi == 0).then_some(0),
+            _ => (6..line.len()).find(|&k| line[k] != ' '),
+        }
+        .filter(|&k| line[k] == '$');
         let is_dir = match fmt {
-            SourceFormat::Free => (line[fi] == '>' && line.get(fi + 1) == Some(&'>')) || (line[fi] == '$' && fi == 0),
-            _ => {
-                (fi >= 6 && line[fi] == '>' && line.get(fi + 1) == Some(&'>'))
-                    || (line.len() > 6 && line[6] == '$' && fi >= 6)
-            }
-        };
+            SourceFormat::Free => line[fi] == '>' && line.get(fi + 1) == Some(&'>'),
+            _ => fi >= 6 && line[fi] == '>' && line.get(fi + 1) == Some(&'>'),
+        } || dollar_at.is_some();
         if is_dir {
-            let start = fi;
+            let start = dollar_at.unwrap_or(fi);
             let mut dtext: Vec<char> = line[start..].to_vec();
             if let Some(c) = comment_start(&dtext, None) {
                 dtext.truncate(c);
@@ -495,6 +510,11 @@ pub fn read_source(text: &str, file: u32, opts: &ReadOptions, diags: &mut Vec<Di
                     out.chars.pop();
                     out.pos.pop();
                 }
+                // a quote after a closed literal starts a second literal, as
+                // in cobc: `"AA"` then `-  "BB"` is two literals, not `AA"BB`
+                if (area[nb] == '"' || area[nb] == '\'') && matches!(out.chars.last(), Some('"' | '\'')) {
+                    out.push(' ', p(7 + nb));
+                }
                 let mut rest: Vec<char> = area[nb..].to_vec();
                 if let Some(c) = comment_start(&rest, None) {
                     rest.truncate(c);
@@ -568,12 +588,38 @@ mod tests {
     }
 
     #[test]
+    fn quote_after_a_closed_literal_starts_another() {
+        let src = "           DISPLAY \"AA\"\n      -        \"BB\".\n";
+        assert_eq!(read(src, SourceFormat::Fixed), "    DISPLAY \"AA\" \"BB\".");
+    }
+
+    #[test]
     fn detects_free() {
         assert_eq!(
             detect_format("IDENTIFICATION DIVISION.\nPROGRAM-ID. X.\n"),
             SourceFormat::Free
         );
         assert_eq!(detect_format("       IDENTIFICATION DIVISION.\n"), SourceFormat::Fixed);
+    }
+
+    #[test]
+    fn dollar_directive_after_a_sequence_number() {
+        // cobc reads column 7 whatever the sequence area holds
+        let src = "000100$SET SOURCEFORMAT(FIXED)\n000150 $BLANK\n000200 DISPLAY 'X'.\n";
+        let mut d = vec![];
+        let st = read_source(
+            src,
+            0,
+            &ReadOptions {
+                format: Some(SourceFormat::Fixed),
+                ..Default::default()
+            },
+            &mut d,
+        );
+        assert!(d.is_empty(), "{:?}", d);
+        assert_eq!(st.chars.iter().collect::<String>(), "DISPLAY 'X'.");
+        assert_eq!(st.directives[0].text, "$SET SOURCEFORMAT(FIXED)");
+        assert_eq!(st.directives[1].text, "$BLANK");
     }
 
     #[test]

@@ -87,6 +87,17 @@ fn dash_comments() {
 }
 
 #[test]
+fn free_star_comment() {
+    let src = "      >>SOURCE FORMAT FREE\n\
+      * a comment in column 7\n\
+* and one in column 1\n\
+IDENTIFICATION DIVISION.\nPROGRAM-ID. T.\nPROCEDURE DIVISION.\n    DISPLAY 'X'.\n    STOP RUN.\n";
+    refused(src);
+    let p = ok(src, Extensions::cobol2rust());
+    assert_eq!(stmts(&p).len(), 2);
+}
+
+#[test]
 fn bang_equals() {
     let p = both(AB, "IF A != B DISPLAY A END-IF", Extensions::cobol2rust());
     let Stmt::If {
