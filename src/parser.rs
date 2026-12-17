@@ -2678,18 +2678,19 @@ impl<'a> Parser<'a> {
         Ok(left)
     }
 
+    /// `**` groups to the right, as in cobc: `2 ** 3 ** 2` is `2 ** 9`.
     fn power(&mut self) -> PResult<Expr> {
-        let mut left = self.unary()?;
-        while self.peek().is_op("**") {
-            self.i += 1;
-            let right = self.unary()?;
-            left = Expr::Binary {
-                op: BinOp::Pow,
-                left: Box::new(left),
-                right: Box::new(right),
-            };
+        let left = self.unary()?;
+        if !self.peek().is_op("**") {
+            return Ok(left);
         }
-        Ok(left)
+        self.i += 1;
+        let right = self.power()?;
+        Ok(Expr::Binary {
+            op: BinOp::Pow,
+            left: Box::new(left),
+            right: Box::new(right),
+        })
     }
 
     fn unary(&mut self) -> PResult<Expr> {
@@ -4354,6 +4355,17 @@ mod tests {
             Stmt::If { cond, .. } => crate::printer::cond(cond),
             other => panic!("not an IF: {:?}", other),
         }
+    }
+
+    #[test]
+    fn exponentiation_groups_to_the_right() {
+        let st = proc("COMPUTE A = 2 ** 3 ** 2.\nCOMPUTE A = (2 ** 3) ** 2.", "01 A PIC 9(4).");
+        let rhs = |s: &Statement| match &s.stmt {
+            Stmt::Compute { expr, .. } => crate::printer::expr(expr),
+            other => panic!("not a COMPUTE: {:?}", other),
+        };
+        assert_eq!(rhs(&st[0]), "(2 ** (3 ** 2))");
+        assert_eq!(rhs(&st[1]), "((2 ** 3) ** 2)");
     }
 
     #[test]

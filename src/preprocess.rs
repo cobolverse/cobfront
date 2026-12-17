@@ -272,6 +272,7 @@ impl<'a> Pp<'a> {
             star_comment_any_column: self.opts.read.star_comment_any_column || self.opts.ext.star_comment_any_column,
             no_column_72: self.opts.read.no_column_72 || self.opts.ext.no_column_72,
             dash_comments: self.opts.read.dash_comments || self.opts.ext.dash_comments,
+            free_star_comment: self.opts.read.free_star_comment || self.opts.ext.free_star_comment,
             ..self.opts.read
         };
         let st = read_source(text, file, &ro, &mut self.out.diagnostics);
