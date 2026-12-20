@@ -1,7 +1,7 @@
 # cobfront
 
-One COBOL front end for the whole family: [ferrobol](https://github.com/iladin/ferrobol),
-[cobol2rust](https://github.com/iladin/cobol2rust), [crustsmith](https://github.com/iladin/crustsmith)
+One COBOL front end for the whole family: [ferrobol](https://github.com/cobolverse/ferrobol),
+[cobol2rust](https://github.com/cobolverse/cobol2rust), [crustsmith](https://github.com/cobolverse/crustsmith)
 and whatever comes next. Each of them used to read COBOL its own way, and none of them did
 `COPY ... REPLACING`. cobfront does the reading once:
 
@@ -12,7 +12,7 @@ bytes --source--> program text --lexer--> text-words --preprocess--> tokens --pa
        >>SOURCE, $SET             comment entries       LEADING/TRAILING, :TAG:
 ```
 
-**Try it in your browser: [iladin.github.io/cobfront](https://iladin.github.io/cobfront/)**. The
+**Try it in your browser: [cobolverse.github.io/cobfront](https://cobolverse.github.io/cobfront/)**. The
 playground there is this parser compiled to WebAssembly, with the examples below and the test programs.
 
 It is a Rust library with no dependencies (serde is an optional feature, so it builds for

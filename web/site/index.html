@@ -20,7 +20,7 @@
     <a href="#ast">The AST</a>
     <a href="#use">Use it</a>
     <a href="#family">Family</a>
-    <a class="gh" href="https://github.com/iladin/cobfront">GitHub</a>
+    <a class="gh" href="https://github.com/cobolverse/cobfront">GitHub</a>
   </nav>
 </header>
 
@@ -39,7 +39,7 @@
     </p>
     <div class="cta">
       <a class="btn primary" href="#playground">Parse COBOL in your browser</a>
-      <a class="btn" href="https://github.com/iladin/cobfront">Source on GitHub</a>
+      <a class="btn" href="https://github.com/cobolverse/cobfront">Source on GitHub</a>
     </div>
   </div>
   <div class="stats">
@@ -135,7 +135,7 @@
     </article>
     <article class="card">
       <h3><span class="num">3</span> Random programs from crustsmith</h3>
-      <p><a href="https://github.com/iladin/crustsmith">crustsmith</a> generates programs no person would write. Each CI run
+      <p><a href="https://github.com/cobolverse/crustsmith">crustsmith</a> generates programs no person would write. Each CI run
          round-trips 100 fresh ones, seeded by the run number, so the corpus never stops growing.</p>
       <p class="file"><code>tools/fuzz-crustsmith.sh</code></p>
     </article>
@@ -151,14 +151,14 @@
     </table>
   </div>
   <p class="note">Every file in those repos that cobc accepts also parses without a diagnostic, including
-     <a href="https://github.com/iladin/cobolc">cobolc</a>'s 10,000-line translator. Figures are from the first release, as recorded in the
-     <a href="https://github.com/iladin/cobfront#how-do-we-know-it-reads-cobol-correctly">README</a>.</p>
+     <a href="https://github.com/cobolverse/cobolc">cobolc</a>'s 10,000-line translator. Figures are from the first release, as recorded in the
+     <a href="https://github.com/cobolverse/cobfront#how-do-we-know-it-reads-cobol-correctly">README</a>.</p>
 </section>
 
 <section id="ast" class="ast-section">
   <div class="section-head">
     <h2>What the tree says</h2>
-    <p><a href="https://github.com/iladin/cobfront/blob/main/src/ast.rs"><code>src/ast.rs</code></a> is the whole contract.
+    <p><a href="https://github.com/cobolverse/cobfront/blob/main/src/ast.rs"><code>src/ast.rs</code></a> is the whole contract.
        It describes what the source <em>says</em>, not what a back end makes of it. Each box below is computed live by the parser on this page.</p>
   </div>
   <div class="cards two">
@@ -198,7 +198,7 @@
   <div class="cards three code-cards">
     <article class="card">
       <h3>From the shell</h3>
-<pre><code>cargo install --git https://github.com/iladin/cobfront
+<pre><code>cargo install --git https://github.com/cobolverse/cobfront
 
 cobfront check  prog.cbl -I copybooks   # exit 1 on errors
 cobfront parse  prog.cbl --compact      # the AST as JSON
@@ -264,12 +264,12 @@ for d in tree["diagnostics"]:
     <p>cobfront exists so these stop writing their own COBOL readers.</p>
   </div>
   <div class="cards family-grid">
-    <a class="card fam" href="https://github.com/iladin/ferrobol"><h3>ferrobol</h3><p>A COBOL compiler in Rust. Keeps its semantic pass and back ends; its lexer, parser and COPY expansion become a lowering from <code>cobfront::ast</code>.</p><span class="role">will embed it, no-deps and wasm32</span></a>
-    <a class="card fam" href="https://github.com/iladin/cobol2rust"><h3>cobol2rust</h3><p>A COBOL-to-Rust transpiler in Python. <code>cobfront parse --compact</code> gives it the same tree as JSON, with COPY ... REPLACING done.</p><span class="role">will read its JSON</span></a>
-    <a class="card fam" href="https://github.com/iladin/crustsmith"><h3>crustsmith</h3><p>A random COBOL program generator. cobfront checks what it generates, and a minimiser can shrink programs through the AST instead of the text.</p><span class="role">fuzzes it, gets fuzzed back</span></a>
-    <a class="card fam" href="https://github.com/iladin/cobolc"><h3>cobolc</h3><p>A C compiler written in COBOL, which runs DOOM. Its 10,000-line translator is the biggest program cobfront parses in testing.</p><span class="role">test corpus</span></a>
-    <a class="card fam" href="https://github.com/iladin/cobsmith"><h3>cobsmith</h3><p>The Python random COBOL generator that crustsmith grew out of.</p><span class="role">test corpus</span></a>
-    <a class="card fam" href="https://github.com/iladin/couple-relay"><h3>couple-relay</h3><p>A COBOL MCP server built on gcobol, for giving COBOL tools to Claude.</p><span class="role">test corpus</span></a>
+    <a class="card fam" href="https://github.com/cobolverse/ferrobol"><h3>ferrobol</h3><p>A COBOL compiler in Rust. Keeps its semantic pass and back ends; its lexer, parser and COPY expansion become a lowering from <code>cobfront::ast</code>.</p><span class="role">will embed it, no-deps and wasm32</span></a>
+    <a class="card fam" href="https://github.com/cobolverse/cobol2rust"><h3>cobol2rust</h3><p>A COBOL-to-Rust transpiler in Python. <code>cobfront parse --compact</code> gives it the same tree as JSON, with COPY ... REPLACING done.</p><span class="role">will read its JSON</span></a>
+    <a class="card fam" href="https://github.com/cobolverse/crustsmith"><h3>crustsmith</h3><p>A random COBOL program generator. cobfront checks what it generates, and a minimiser can shrink programs through the AST instead of the text.</p><span class="role">fuzzes it, gets fuzzed back</span></a>
+    <a class="card fam" href="https://github.com/cobolverse/cobolc"><h3>cobolc</h3><p>A C compiler written in COBOL, which runs DOOM. Its 10,000-line translator is the biggest program cobfront parses in testing.</p><span class="role">test corpus</span></a>
+    <a class="card fam" href="https://github.com/cobolverse/cobsmith"><h3>cobsmith</h3><p>The Python random COBOL generator that crustsmith grew out of.</p><span class="role">test corpus</span></a>
+    <a class="card fam" href="https://github.com/cobolverse/couple-relay"><h3>couple-relay</h3><p>A COBOL MCP server built on gcobol, for giving COBOL tools to Claude.</p><span class="role">test corpus</span></a>
     <a class="card fam" href="https://iladin.github.io/Awesome-COBOL/"><h3>Awesome COBOL</h3><p>A curated list of COBOL compilers, tools, libraries and learning material.</p><span class="role">the map</span></a>
   </div>
 </section>
@@ -281,7 +281,7 @@ for d in tree["diagnostics"]:
   <ol class="lesson-list">
     <li>A literal continued onto the next line, right after a <code>COPY</code> statement, makes cobc 3.1.2 report
         &ldquo;continuation character expected&rdquo; <em>in the copybook</em>. <code>tests/pp/pp1.cbl</code> keeps its continued literal above the COPY for that reason.
-        (<a href="https://github.com/iladin/crustsmith/issues/4">crustsmith#4</a>)</li>
+        (<a href="https://github.com/cobolverse/crustsmith/issues/4">crustsmith#4</a>)</li>
     <li>A copybook is read in the source format in effect at its COPY statement, not its own guess: cobolc's free-format runtime
         copies a copybook that looks like fixed format.</li>
     <li>A continued literal keeps the trailing spaces of its first line up to column 72.</li>
@@ -290,7 +290,7 @@ for d in tree["diagnostics"]:
 </main>
 
 <footer>
-  <p>cobfront <span id="ver"></span> &middot; MIT &middot; <a href="https://github.com/iladin/cobfront">github.com/iladin/cobfront</a></p>
+  <p>cobfront <span id="ver"></span> &middot; MIT &middot; <a href="https://github.com/cobolverse/cobfront">github.com/cobolverse/cobfront</a></p>
   <p class="built" id="built"></p>
 </footer>
 

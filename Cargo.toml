@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Shared COBOL front end: source formats, COPY/REPLACE preprocessing, lexer, parser and one AST"
 license = "MIT"
-repository = "https://github.com/iladin/cobfront"
+repository = "https://github.com/cobolverse/cobfront"
 keywords = ["cobol", "parser", "compiler", "copybook"]
 # the GitHub Pages site and its WebAssembly wrapper (tools/web/build-site.sh)
 exclude = ["web/", "tools/web/"]
