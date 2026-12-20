@@ -1,0 +1,43 @@
+name: Bump cobfront
+description: >
+  Moves a repository's cobfront pin (a git rev in Cargo.toml, or only Cargo.lock) to the
+  newest commit on a cobfront branch, checks that it still builds, and opens or updates
+  one pull request with the change. Closes that pull request once it isn't needed.
+inputs:
+  manifests:
+    description: Cargo.toml files to update, one per line, in order (a path dependency's lock after the crate it uses)
+    default: Cargo.toml
+  ref:
+    description: The cobfront branch to follow
+    default: main
+  branch:
+    description: The branch the pull request comes from
+    default: cobfront-bump
+  check:
+    description: Run once per manifest with --manifest-path appended; empty skips it. A failure opens the pull request as a draft.
+    default: cargo check --locked
+  toolchain:
+    description: Rust toolchain for cargo (overrides rust-toolchain.toml, which may name another platform's toolchain)
+    default: stable
+  token:
+    description: >
+      Token for the pull request. The default GITHUB_TOKEN works, but pull requests it opens
+      don't start other workflows, so CI won't run on them; a token from a person or a GitHub
+      App does start it.
+    default: ${{ github.token }}
+  dry-run:
+    description: Make the change and print it, without pushing or opening a pull request
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        MANIFESTS: ${{ inputs.manifests }}
+        COBFRONT_REF: ${{ inputs.ref }}
+        BUMP_BRANCH: ${{ inputs.branch }}
+        CHECK: ${{ inputs.check }}
+        RUSTUP_TOOLCHAIN: ${{ inputs.toolchain }}
+        GH_TOKEN: ${{ inputs.token }}
+        DRY_RUN: ${{ inputs.dry-run }}
+      run: '"$GITHUB_ACTION_PATH/bump.sh"'
