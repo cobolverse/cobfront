@@ -128,7 +128,7 @@ function renderSrcTabs() {
   }).join("");
   const ex = state.example;
   $("#src-origin").innerHTML = ex
-    ? `from <a href="https://github.com/iladin/cobfront/blob/main/${esc(ex.from)}">${esc(ex.from)}</a>`
+    ? `from <a href="https://github.com/cobolverse/cobfront/blob/main/${esc(ex.from)}">${esc(ex.from)}</a>`
     : "your program";
 }
 
@@ -448,7 +448,7 @@ async function start() {
     $("#ver").textContent = "v" + site.version;
     $("#stat-wasm").textContent = Math.round(site.wasm_bytes / 1024) + " KB";
     $("#stat-wasm-label").textContent = "of WebAssembly: the library has no dependencies, so the whole parser runs on this page";
-    $("#built").innerHTML = `built ${esc(site.built)} from <a href="https://github.com/iladin/cobfront/commit/${esc(site.commit)}">${esc(site.commit.slice(0, 12))}</a> · ${site.src_lines.toLocaleString()} lines of Rust`;
+    $("#built").innerHTML = `built ${esc(site.built)} from <a href="https://github.com/cobolverse/cobfront/commit/${esc(site.commit)}">${esc(site.commit.slice(0, 12))}</a> · ${site.src_lines.toLocaleString()} lines of Rust`;
   }
   try {
     run = await loadCobfront("cobfront.wasm");
