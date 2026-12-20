@@ -5,7 +5,7 @@ on: [push, pull_request, workflow_dispatch]
 jobs:
   test:
     # the shared cobolverse job; it checks out with actions/checkout v6, which handles this SHA-256 repository
-    uses: cobolverse/.github/.github/workflows/cobol-ci.yml@shared-ci
+    uses: cobolverse/.github/.github/workflows/cobol-ci.yml@main
     with:
       name: test
       gnucobol: true  # the reference for the differential tests
