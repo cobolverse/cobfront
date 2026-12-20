@@ -42,7 +42,8 @@ pub struct ReadOptions {
     pub tab_width: usize,
     /// Extensions (see [`crate::ext::Extensions`]): `*` comment lines in any column.
     pub star_comment_any_column: bool,
-    /// Extension: a guessed fixed format is read without the column-72 limit.
+    /// Extension: a guessed fixed format is read without the column-72 limit
+    /// (unless the file is 80-column card images, see [`card_images`]).
     pub no_column_72: bool,
     /// Extension: `--` comments.
     pub dash_comments: bool,
@@ -141,6 +142,61 @@ pub fn detect_format(text: &str) -> SourceFormat {
         }
     }
     SourceFormat::Fixed
+}
+
+/// The format to read `text` in when none is given: [`detect_format`]'s
+/// guess, except that with `no_column_72` (the extension) a fixed-format
+/// file is read past column 72 ([`SourceFormat::Variable`]) unless it is laid
+/// out as 80-column cards ([`card_images`]).
+pub fn guess_format(text: &str, no_column_72: bool) -> SourceFormat {
+    match detect_format(text) {
+        SourceFormat::Fixed if no_column_72 && !card_images(text) => SourceFormat::Variable,
+        f => f,
+    }
+}
+
+/// Whether fixed-format text is laid out as 80-column cards, columns 73-80
+/// being the identification area (sequence numbers, change tags) and not
+/// code that runs past column 72. Some line reaches past column 72 and none
+/// past column 80, and either no code line runs on from column 72 into
+/// column 73 (a word across the boundary, or a literal still open), or most of the lines past 72 are padded to exactly 80
+/// columns (at least 5 of them: sequence numbers can abut the code).
+pub fn card_images(text: &str) -> bool {
+    let (mut long, mut padded, mut crossing) = (0, 0, false);
+    for raw in text.lines() {
+        let line = expand_tabs(raw.trim_end_matches('\r'), 8);
+        if line.len() <= 72 {
+            continue;
+        }
+        if line.len() > 80 {
+            return false;
+        }
+        long += 1;
+        if line.len() == 80 {
+            padded += 1;
+        }
+        let first = line.iter().position(|c| *c != ' ').unwrap_or(0);
+        let comment = matches!(line[6], '*' | '/') || (line[first] == '*' && line.get(first + 1) == Some(&'>'));
+        if !comment && ((line[71] != ' ' && line[72] != ' ') || (line[6] != '-' && open_quote(&line[7..72]))) {
+            crossing = true;
+        }
+    }
+    long > 0 && (!crossing || (2 * padded > long && padded >= 5))
+}
+
+/// Whether a literal is still open at the end of `s` (a `*>` comment ends the scan).
+fn open_quote(s: &[char]) -> bool {
+    let mut q: Option<char> = None;
+    for (i, c) in s.iter().enumerate() {
+        match q {
+            Some(qc) if *c == qc => q = None,
+            Some(_) => {}
+            None if *c == '"' || *c == '\'' => q = Some(*c),
+            None if *c == '*' && s.get(i + 1) == Some(&'>') => return false,
+            None => {}
+        }
+    }
+    q.is_some()
 }
 
 /// Where a `*>` comment starts in `s`, given the quote state at its start.
@@ -262,10 +318,7 @@ fn directive_effect(text: &str) -> Result<DirectiveEffect, String> {
 
 /// Read one source file into program text.
 pub fn read_source(text: &str, file: u32, opts: &ReadOptions, diags: &mut Vec<Diagnostic>) -> SourceText {
-    let mut fmt = opts.format.unwrap_or_else(|| match detect_format(text) {
-        SourceFormat::Fixed if opts.no_column_72 => SourceFormat::Variable,
-        f => f,
-    });
+    let mut fmt = opts.format.unwrap_or_else(|| guess_format(text, opts.no_column_72));
     let mut out = SourceText::default();
     out.formats.push((0, fmt));
     // continuation state: quote open at the end of the last code line, and

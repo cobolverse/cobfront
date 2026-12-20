@@ -3116,6 +3116,20 @@ impl<'a> Parser<'a> {
         let mut giving = vec![];
         if self.eat(kw) {
             to = self.targets()?;
+            if add
+                && to.is_empty()
+                && (self.at_kind(TokKind::Literal) || self.at_kind(TokKind::Number) || self.figurative_ahead())
+            {
+                // ADD A TO 5 GIVING B / ADD 8 TO ZERO GIVING B: the TO operand
+                // is one more addend, as in ADD A 5 GIVING B
+                let save = self.i;
+                let o = self.operand()?;
+                if self.at("GIVING") {
+                    operands.push(o);
+                } else {
+                    self.i = save;
+                }
+            }
             if self.at_kind(TokKind::Literal) || self.at_kind(TokKind::Number) {
                 // ADD A TO 5 GIVING B: a literal TO/FROM operand
                 return self.err(format!(

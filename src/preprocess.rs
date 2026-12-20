@@ -205,6 +205,9 @@ struct Pp<'a> {
     out: Preprocessed,
     /// Per file: the source format from each line on.
     formats: Vec<Vec<(u32, SourceFormat)>>,
+    /// Per file: its starting format is a guess (no --fixed/--free/--variable
+    /// and no >>SOURCE above the COPY that brought it in).
+    guessed: Vec<bool>,
 }
 
 /// Preprocess a main file whose text is already in memory.
@@ -222,15 +225,14 @@ pub fn preprocess(text: &str, path: &str, loader: &mut dyn CopyLoader, opts: &Op
             ..Default::default()
         },
         formats: vec![],
+        guessed: vec![opts.read.format.is_none()],
     };
+    // with no_column_72, read like ferrobol does: whole lines (but not the
+    // identification area of 80-column cards)
     let fmt = opts
         .read
         .format
-        .unwrap_or_else(|| match crate::source::detect_format(text) {
-            // read like ferrobol does: whole lines
-            SourceFormat::Fixed if opts.ext.no_column_72 => SourceFormat::Variable,
-            f => f,
-        });
+        .unwrap_or_else(|| crate::source::guess_format(text, opts.ext.no_column_72));
     pp.out.format = Some(fmt);
     let toks = pp.read_and_lex(text, 0, Some(fmt));
     let mut stack = vec![];
@@ -499,12 +501,30 @@ impl<'a> Pp<'a> {
                     self.out.copies.push(use_);
                     let text = decode(&bytes);
                     // a copybook is read in the format in effect at its COPY statement
-                    let fmt = self.formats[file as usize]
+                    let effect = self.formats[file as usize]
                         .iter()
                         .rev()
                         .find(|(l, _)| *l <= copy_pos.line)
-                        .map(|(_, f)| *f)
-                        .or(self.opts.read.format);
+                        .copied();
+                    let mut fmt = effect.map(|(_, f)| f).or(self.opts.read.format);
+                    // ... but when that was a guess, whether to stop at column
+                    // 72 (no_column_72) is the copybook's own: cards or not
+                    let guessed =
+                        self.guessed.get(file as usize).copied().unwrap_or(false) && matches!(effect, Some((0, _)));
+                    if guessed
+                        && self.opts.ext.no_column_72
+                        && matches!(fmt, Some(SourceFormat::Fixed | SourceFormat::Variable))
+                    {
+                        fmt = Some(if crate::source::card_images(&text) {
+                            SourceFormat::Fixed
+                        } else {
+                            SourceFormat::Variable
+                        });
+                    }
+                    while self.guessed.len() <= fid as usize {
+                        self.guessed.push(false);
+                    }
+                    self.guessed[fid as usize] = guessed;
                     let ctoks = self.read_and_lex(&text, fid, fmt);
                     stack.push(key);
                     let mut ctoks = self.expand(ctoks, fid, stack);

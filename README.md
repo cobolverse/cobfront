@@ -131,7 +131,7 @@ standard form, so a back end needs no special case and `cobfront print` writes C
 | Switch | Accepts | In the AST | Preset |
 |---|---|---|---|
 | `star_comment_any_column` | `*` comment lines indented anywhere | dropped, like column-7 `*` | ferrobol |
-| `no_column_72` | fixed-format lines past column 72 | read whole (variable format) | both |
+| `no_column_72` | fixed-format lines past column 72 | read whole (variable format), unless the file is 80-column cards (columns 73-80 an identification area: no code runs on across column 72, or most long lines padded to 80) | both |
 | `dash_comments` | `--` comments, whole-line or after code | dropped | cobol2rust |
 | `free_star_comment` | free format: `*` comment lines starting in column 1 or 7 | dropped | cobol2rust |
 | `bang_equals` | `IF A != B` | `RelOp::Ne` | cobol2rust |
