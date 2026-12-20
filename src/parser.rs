@@ -6,7 +6,7 @@
 //! [`crate::diag::has_errors`] says so; a linter or language server can use
 //! the rest of the tree.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::ast::*;
 use crate::diag::{Diagnostic, Pos};
@@ -449,6 +449,9 @@ pub struct Parser<'a> {
     /// SELECT and FD/SD names seen so far.
     file_names_declared: HashSet<String>,
     in_procedure: bool,
+    /// Level-78 and `CONSTANT` names whose value is known, as literals
+    /// (for `OCCURS NAME TIMES` and `VALUE NAME`).
+    constants: HashMap<String, Literal>,
 }
 
 /// Parse preprocessed tokens into a [`SourceUnit`].
@@ -462,6 +465,14 @@ pub fn parse_with(tokens: &[Token], ext: &Extensions) -> (SourceUnit, Vec<Diagno
     p.ext = ext.clone();
     let u = p.source_unit();
     (u, p.diags)
+}
+
+/// A numeric literal's value as a whole number (`100`, `+3`, `-1`).
+fn const_int(l: &Literal) -> Option<i64> {
+    if l.kind != LitKind::Numeric {
+        return None;
+    }
+    l.value.trim_start_matches('+').parse().ok()
 }
 
 fn rel_from_op(s: &str) -> Option<RelOp> {
@@ -499,6 +510,7 @@ impl<'a> Parser<'a> {
             data_names: HashSet::new(),
             file_names_declared: HashSet::new(),
             in_procedure: false,
+            constants: HashMap::new(),
         }
     }
 
@@ -1468,6 +1480,10 @@ impl<'a> Parser<'a> {
                 if let Some(f) = self.figurative() {
                     return Ok(Value::Figurative { fig: f, all: false });
                 }
+                if let Some(lit) = self.constant_ahead() {
+                    self.i += 1;
+                    return Ok(Value::Literal { lit });
+                }
                 self.err(format!("cobfront: expected a literal in VALUE, found {}", self.found()))
             }
             _ => self.err(format!("cobfront: expected a literal in VALUE, found {}", self.found())),
@@ -1557,6 +1573,7 @@ impl<'a> Parser<'a> {
             self.eat("IS");
             it.constant = Some(self.expr()?);
             self.expect_period()?;
+            self.remember_constant(&it);
             return Ok(it);
         }
         while !self.eof() && !self.at_period() {
@@ -1609,7 +1626,8 @@ impl<'a> Parser<'a> {
                         if !(self.at_kind(TokKind::Literal)
                             || self.at_kind(TokKind::Number)
                             || self.at("ALL")
-                            || self.figurative_ahead())
+                            || self.figurative_ahead()
+                            || self.constant_ahead().is_some())
                         {
                             break;
                         }
@@ -1684,6 +1702,7 @@ impl<'a> Parser<'a> {
                 self.eat("GLOBAL");
                 self.eat("AS");
                 it.constant = Some(self.expr()?);
+                self.remember_constant(&it);
             } else if self.at("ANY") && self.at_k(1, "LENGTH") {
                 self.i += 2;
                 it.other.push("ANY LENGTH".into());
@@ -1702,6 +1721,107 @@ impl<'a> Parser<'a> {
         Ok(it)
     }
 
+    /// `X(LEN)` with LEN a known constant whose value is a whole number: `X(80)`.
+    fn picture_constants(&self, text: &str) -> String {
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(open) = rest.find('(') {
+            let Some(close) = rest[open..].find(')') else { break };
+            let inner = &rest[open + 1..open + close];
+            out.push_str(&rest[..=open]);
+            let up = inner.to_ascii_uppercase();
+            match self.constants.get(&up).and_then(const_int) {
+                Some(n) if !inner.chars().all(|c| c.is_ascii_digit()) => out.push_str(&n.to_string()),
+                _ => out.push_str(inner),
+            }
+            out.push(')');
+            rest = &rest[open + close + 1..];
+        }
+        out.push_str(rest);
+        out
+    }
+
+    /// Record a level-78 / `CONSTANT` item's value when it reduces to a literal.
+    fn remember_constant(&mut self, it: &DataItem) {
+        if let (Some(name), Some(e)) = (&it.name, &it.constant) {
+            match self.const_literal(e) {
+                Some(lit) => {
+                    self.constants.insert(name.clone(), lit);
+                }
+                None => {
+                    self.constants.remove(name);
+                }
+            }
+        }
+    }
+
+    /// A constant expression's value: a literal, a known constant name, or
+    /// integer arithmetic on those.
+    fn const_literal(&self, e: &Expr) -> Option<Literal> {
+        match e {
+            Expr::Operand {
+                operand: Operand::Literal { lit },
+            } => Some(lit.clone()),
+            Expr::Operand {
+                operand: Operand::Ident { ident },
+            } if ident.qualifiers.is_empty() && ident.subscripts.is_empty() && ident.refmod.is_none() => {
+                self.constants.get(&ident.name).cloned()
+            }
+            Expr::Plus { expr } => self.const_literal(expr),
+            Expr::Neg { expr } => {
+                let l = self.const_literal(expr)?;
+                if l.kind != LitKind::Numeric && l.kind != LitKind::Float {
+                    return None;
+                }
+                let value = match l.value.strip_prefix('-') {
+                    Some(v) => v.to_string(),
+                    None => format!("-{}", l.value.trim_start_matches('+')),
+                };
+                Some(Literal {
+                    text: format!("-{}", l.text),
+                    kind: l.kind,
+                    value,
+                })
+            }
+            Expr::Binary { op, left, right } => {
+                let a = const_int(&self.const_literal(left)?)?;
+                let b = const_int(&self.const_literal(right)?)?;
+                let v = match op {
+                    BinOp::Add => a.checked_add(b)?,
+                    BinOp::Sub => a.checked_sub(b)?,
+                    BinOp::Mul => a.checked_mul(b)?,
+                    BinOp::Div => {
+                        if b == 0 || a % b != 0 {
+                            return None;
+                        }
+                        a / b
+                    }
+                    BinOp::Pow => a.checked_pow(u32::try_from(b).ok()?)?,
+                };
+                Some(Literal {
+                    text: v.to_string(),
+                    kind: LitKind::Numeric,
+                    value: v.to_string(),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// The next token names a known constant: its value.
+    fn constant_ahead(&self) -> Option<Literal> {
+        let t = self.peek();
+        if t.kind != TokKind::Word {
+            return None;
+        }
+        let lit = self.constants.get(&t.up)?;
+        Some(Literal {
+            text: t.up.clone(),
+            kind: lit.kind,
+            value: lit.value.clone(),
+        })
+    }
+
     fn figurative_ahead(&self) -> bool {
         self.peek().kind == TokKind::Word && FIGURATIVES.contains(&self.peek().up.as_str())
     }
@@ -1714,15 +1834,20 @@ impl<'a> Parser<'a> {
             return self.err("cobfront: PICTURE needs a character-string");
         }
         self.i += 1;
-        match picture::analyse(&t.text, self.currency) {
-            Ok(p) => it.picture = Some(p),
+        let text = self.picture_constants(&t.text);
+        match picture::analyse(&text, self.currency) {
+            Ok(mut p) => {
+                p.text = t.text.clone();
+                it.picture = Some(p)
+            }
             Err(m) => return Err(Diagnostic::error(t.pos, format!("cobfront: PICTURE {}: {}", t.text, m))),
         }
         Ok(())
     }
 
     fn occurs(&mut self) -> PResult<Occurs> {
-        let n = |p: &mut Parser| -> PResult<u32> {
+        // a count is an integer, or a level-78 / CONSTANT name with an integer value
+        let n = |p: &mut Parser| -> PResult<(u32, Option<String>)> {
             if p.at_kind(TokKind::Number) {
                 let v = p
                     .peek()
@@ -1730,17 +1855,29 @@ impl<'a> Parser<'a> {
                     .parse()
                     .map_err(|_| Diagnostic::error(p.pos(), "cobfront: bad OCCURS count"))?;
                 p.i += 1;
-                Ok(v)
+                Ok((v, None))
+            } else if let Some(lit) = p.constant_ahead() {
+                let name = p.peek().up.clone();
+                let v = const_int(&lit).and_then(|v| u32::try_from(v).ok()).ok_or_else(|| {
+                    Diagnostic::error(
+                        p.pos(),
+                        format!("cobfront: OCCURS count {} is not a whole number ({})", name, lit.text),
+                    )
+                })?;
+                p.i += 1;
+                Ok((v, Some(name)))
             } else {
                 p.err(format!("cobfront: expected an OCCURS count, found {}", p.found()))
             }
         };
         let a = n(self)?;
-        let (min, max) = if self.eat("TO") { (a, n(self)?) } else { (a, a) };
+        let ((min, min_name), (max, max_name)) = if self.eat("TO") { (a, n(self)?) } else { (a.clone(), a) };
         self.eat("TIMES");
         let mut o = Occurs {
             min,
             max,
+            min_name,
+            max_name,
             depending_on: None,
             keys: vec![],
             indexed_by: vec![],

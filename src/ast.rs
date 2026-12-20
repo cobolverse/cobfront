@@ -210,6 +210,14 @@ node! {
     pub struct Occurs {
         pub min: u32,
         pub max: u32,
+        /// The constant name written for `min` (`OCCURS MIN-N TO ...`), when
+        /// the count is a level-78 or `CONSTANT` name; `min` holds its value.
+        #[cfg_attr(feature = "serde", serde(default))]
+        pub min_name: Option<String>,
+        /// The constant name written for `max` (`OCCURS PLAYER-CAPACITY TIMES`);
+        /// `max` holds its value.
+        #[cfg_attr(feature = "serde", serde(default))]
+        pub max_name: Option<String>,
         /// `OCCURS 1 TO 10 DEPENDING ON N`.
         pub depending_on: Option<Ident>,
         /// (ascending?, key names)
@@ -410,6 +418,8 @@ node! {
 
     pub struct Literal {
         /// As written, prefix and quotes included: `X'4142'`, `"IT""S"`, `-12.5`.
+        /// For a level-78 or `CONSTANT` name used where a literal goes
+        /// (`VALUE GAME-VERSION`), the name; `kind` and `value` are the constant's.
         pub text: String,
         pub kind: LitKind,
         /// Content of an alphanumeric literal (doubled quotes undone,

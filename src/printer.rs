@@ -404,10 +404,12 @@ fn item(o: &mut Out, it: &DataItem, depth: usize) {
         ));
     }
     for oc in it.occurs.iter().chain(it.inner_occurs.iter()) {
-        if oc.min != oc.max || oc.depending_on.is_some() {
-            s.push_str(&format!(" OCCURS {} TO {} TIMES", oc.min, oc.max));
+        let min = oc.min_name.clone().unwrap_or_else(|| oc.min.to_string());
+        let max = oc.max_name.clone().unwrap_or_else(|| oc.max.to_string());
+        if oc.min != oc.max || oc.depending_on.is_some() || oc.min_name != oc.max_name {
+            s.push_str(&format!(" OCCURS {} TO {} TIMES", min, max));
         } else {
-            s.push_str(&format!(" OCCURS {} TIMES", oc.max));
+            s.push_str(&format!(" OCCURS {} TIMES", max));
         }
         if let Some(d) = &oc.depending_on {
             s.push_str(&format!(" DEPENDING ON {}", ident(d)));
