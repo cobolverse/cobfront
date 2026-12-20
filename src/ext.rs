@@ -19,7 +19,9 @@ pub struct Extensions {
     /// Fixed format: a line whose first non-blank character is `*` (not `*>`)
     /// is a comment wherever it starts, not just in column 7.
     pub star_comment_any_column: bool,
-    /// Fixed format (when guessed): read lines whole, past column 72.
+    /// Fixed format (when guessed): read lines whole, past column 72, unless
+    /// the file is 80-column cards with an identification area in columns
+    /// 73-80 ([`crate::source::card_images`]).
     pub no_column_72: bool,
     /// `--` at the start of a line or after a space, outside a literal,
     /// comments out the rest of the line.

@@ -73,6 +73,95 @@ fn past_column_72() {
     assert_eq!(count(&ok(&src, Extensions::ferrobol())), 2);
 }
 
+/// `program(...)` as 80-column cards: every line padded to 80, with `tag`
+/// in columns 73-80 where `tagged(line number)` says so.
+fn cards(src: &str, tag: &str, tagged: impl Fn(usize) -> bool) -> String {
+    src.lines()
+        .enumerate()
+        .map(|(i, l)| {
+            let area = if tagged(i) { tag } else { "" };
+            format!("{:<72}{:<8}\n", l, area)
+        })
+        .collect()
+}
+
+fn display_count(p: &Program) -> usize {
+    match &stmts(p)[0] {
+        Stmt::Display { items, .. } => items.len(),
+        _ => panic!(),
+    }
+}
+
+#[test]
+fn card_identification_area_is_not_code() {
+    // CardDemo: lines padded to 80, change tags in columns 73-80
+    let src = cards(&program(AB, "DISPLAY A B"), "  E", |i| i % 3 == 0);
+    for ext in [Extensions::none(), Extensions::ferrobol(), Extensions::cobol2rust()] {
+        assert_eq!(display_count(&ok(&src, ext)), 2);
+    }
+    // sequence numbers right after column 72, abutting the code
+    let body = format!("DISPLAY A{}B", " ".repeat(51));
+    let src = cards(&program(AB, &body), "00010000", |_| true);
+    assert!(src.lines().any(|l| l.as_bytes()[71] == b'B'));
+    assert_eq!(display_count(&ok(&src, Extensions::ferrobol())), 2);
+    // not padded, but blanks between the code and columns 73-80
+    let src: String = program(AB, "DISPLAY A B")
+        .lines()
+        .map(|l| format!("{:<73}X\n", l))
+        .collect();
+    assert_eq!(display_count(&ok(&src, Extensions::ferrobol())), 2);
+}
+
+#[test]
+fn code_running_past_column_72_within_80() {
+    // a word across columns 72-73 on a line under 80 columns: read whole
+    let body = format!("DISPLAY A{}BB", " ".repeat(51));
+    let src = program(AB.replace("01 B ", "01 BB ").as_str(), &body);
+    assert!(src.lines().any(|l| l.len() == 73 && l.ends_with("BB")));
+    refused(&src);
+    assert_eq!(display_count(&ok(&src, Extensions::ferrobol())), 2);
+    // a literal still open at column 72
+    let body = format!("DISPLAY A \"{}XY\"", " ".repeat(50));
+    let src = program(AB, &body);
+    let p = ok(&src, Extensions::cobol2rust());
+    let Stmt::Display { items, .. } = &stmts(&p)[0] else {
+        panic!()
+    };
+    assert!(matches!(&items[1], Operand::Literal { lit } if lit.value.ends_with("XY")));
+}
+
+#[test]
+fn copybooks_decide_column_72_for_themselves() {
+    let opts = Options {
+        ext: Extensions::ferrobol(),
+        ..Default::default()
+    };
+    // a card-image copybook under a program whose lines run past 72
+    let main = program("COPY CARDS.", &format!("DISPLAY A{}B", " ".repeat(70)));
+    let book = cards(
+        "       01 A PIC 99 VALUE 1.\n       01 B PIC 99 VALUE 2.\n",
+        "  E",
+        |_| true,
+    );
+    let mut l = MemLoader::default();
+    l.add("CARDS", &book);
+    let p = parse_source(&main, "t.cbl", &mut l, &opts);
+    assert!(!p.has_errors(), "{:?}", p.render_diagnostics());
+    assert_eq!(display_count(&p.unit.programs[0]), 2);
+    // a copybook whose lines run past 72 under a card-image program
+    let main = cards(&program("COPY LONG.", "DISPLAY A B"), "  E", |_| true);
+    let book = format!(
+        "       01 A PIC 99 VALUE 1.\n       01 B PIC 99{}VALUE 2.\n",
+        " ".repeat(60)
+    );
+    let mut l = MemLoader::default();
+    l.add("LONG", &book);
+    let p = parse_source(&main, "t.cbl", &mut l, &opts);
+    assert!(!p.has_errors(), "{:?}", p.render_diagnostics());
+    let b = &p.unit.programs[0].data.working_storage[1];
+    assert!(b.value.is_some());
+}
+
 #[test]
 fn dash_comments() {
     let p = both(
