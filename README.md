@@ -174,6 +174,18 @@ with `Extensions::all()`.
   runs the round trip on its programs. A test-case minimiser can shrink a program through the AST
   and `cobfront print` rather than through text.
 
+### Keeping them on the newest cobfront
+
+cobolpp, cobls, crustsmith, ferrobol, cobredef and cobol2rust each have a `cobfront-bump` workflow
+that runs [`.github/actions/bump-dependent`](.github/actions/bump-dependent) once a day and on
+demand. It moves the pin (the `rev` in `Cargo.toml`, or only `Cargo.lock` where there's no `rev`)
+to the head of cobfront's `main`, runs `cargo check --locked`, and opens or updates one pull request
+from the `cobfront-bump` branch, with the cobfront commits it brings in. A failing check opens it as
+a draft, and once the tool's default branch has caught up the pull request closes itself.
+`notify-dependents.yml` starts those runs as soon as `main` moves, given a `DEPENDENTS_DISPATCH_TOKEN`.
+To see what it would change, run `MANIFESTS=Cargo.toml DRY_RUN=true path/to/cobfront/.github/actions/bump-dependent/bump.sh`
+in a tool's checkout.
+
 ## Things GnuCOBOL taught us on the way
 
 - A literal continued onto the next line, right after a `COPY` statement, makes cobc 3.1.2 report

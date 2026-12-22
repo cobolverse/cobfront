@@ -1,0 +1,32 @@
+# Tells the tools that pin cobfront that main moved (or a release came out), so
+# each one's cobfront-bump workflow opens or updates its bump pull request now
+# rather than at its daily run. Needs a token that may dispatch to those
+# repositories (DEPENDENTS_DISPATCH_TOKEN); without one this does nothing and
+# the daily runs still pick the change up.
+name: notify dependents
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.DEPENDENTS_DISPATCH_TOKEN }}
+      # the repositories with a cobfront-bump workflow
+      DEPENDENTS: cobolpp cobls crustsmith ferrobol cobredef cobol2rust
+    steps:
+      - if: env.GH_TOKEN == ''
+        run: echo "::notice::DEPENDENTS_DISPATCH_TOKEN isn't set, so the dependents pick this up at their daily run"
+      - if: env.GH_TOKEN != ''
+        run: |
+          for repo in $DEPENDENTS; do
+            gh api "repos/$GITHUB_REPOSITORY_OWNER/$repo/dispatches" \
+              -f event_type=cobfront-updated -f "client_payload[sha]=$GITHUB_SHA"
+          done
