@@ -4,36 +4,38 @@ on: [push, pull_request, workflow_dispatch]
 
 jobs:
   test:
-    runs-on: ubuntu-latest
-    steps:
-      # the repository is SHA-256: checkout before 6.0.3 inits a SHA-1 repo and fails
-      - uses: actions/checkout@v6
-      - name: GnuCOBOL (the reference for the differential tests)
-        run: sudo apt-get update && sudo apt-get install -y gnucobol3
-      - name: Unit and round-trip tests
-        run: cargo test --release
-      - name: Library builds with no dependencies (and for wasm32)
-        run: |
-          cargo build --release --lib --no-default-features
-          rustup target add wasm32-unknown-unknown
-          cargo build --release --lib --no-default-features --target wasm32-unknown-unknown
-      - name: Round trip against cobc
-        run: tools/roundtrip.sh tests/programs/*.cbl tests/pp/*.cbl web/site/examples/*.cbl
-      - name: Preprocessor against cobc -E
-        run: tools/ecompare.sh tests/programs/*.cbl tests/pp/*.cbl web/site/examples/0[1-4]*.cbl
-      - name: The site (WebAssembly build, every example, and their output under cobc)
-        run: |
-          tools/web/build-site.sh build/site
-          node tools/web/check-site.mjs build/site
-          tools/web/check-examples.sh
-      - name: ferrobol and cobol2rust programs parse with their extensions
-        run: |
-          git clone --depth 1 https://github.com/cobolverse/ferrobol /tmp/ferrobol
-          git clone --depth 1 https://github.com/cobolverse/cobol2rust /tmp/cobol2rust
-          tools/check-tools.sh /tmp/ferrobol /tmp/cobol2rust
-      - name: Round trip 100 crustsmith programs
-        run: |
-          git clone --depth 1 https://github.com/cobolverse/crustsmith /tmp/crustsmith
-          cargo build --release --manifest-path /tmp/crustsmith/Cargo.toml
-          tools/fuzz-crustsmith.sh /tmp/crustsmith/target/release/crustsmith 100 ${{ github.run_number }} | tee fuzz.txt
-          ! grep -E '^(DIFF|PARSEFAIL|PRINTFAIL|FIXPOINT)' fuzz.txt
+    # the shared cobolverse job; it checks out with actions/checkout v6, which handles this SHA-256 repository
+    uses: cobolverse/.github/.github/workflows/cobol-ci.yml@main
+    with:
+      name: test
+      gnucobol: true  # the reference for the differential tests
+      rust-targets: wasm32-unknown-unknown
+      tools: ferrobol cobol2rust crustsmith
+      tools-dir: /tmp
+      tools-build: crustsmith
+      run: |
+        echo "::group::Unit and round-trip tests"
+        cargo test --release
+        echo "::endgroup::"
+        echo "::group::Library builds with no dependencies (and for wasm32)"
+        cargo build --release --lib --no-default-features
+        cargo build --release --lib --no-default-features --target wasm32-unknown-unknown
+        echo "::endgroup::"
+        echo "::group::Round trip against cobc"
+        tools/roundtrip.sh tests/programs/*.cbl tests/pp/*.cbl web/site/examples/*.cbl
+        echo "::endgroup::"
+        echo "::group::Preprocessor against cobc -E"
+        tools/ecompare.sh tests/programs/*.cbl tests/pp/*.cbl web/site/examples/0[1-4]*.cbl
+        echo "::endgroup::"
+        echo "::group::The site (WebAssembly build, every example, and their output under cobc)"
+        tools/web/build-site.sh build/site
+        node tools/web/check-site.mjs build/site
+        tools/web/check-examples.sh
+        echo "::endgroup::"
+        echo "::group::ferrobol and cobol2rust programs parse with their extensions"
+        tools/check-tools.sh /tmp/ferrobol /tmp/cobol2rust
+        echo "::endgroup::"
+        echo "::group::Round trip 100 crustsmith programs"
+        tools/fuzz-crustsmith.sh /tmp/crustsmith/target/release/crustsmith 100 ${{ github.run_number }} | tee fuzz.txt
+        if grep -E '^(DIFF|PARSEFAIL|PRINTFAIL|FIXPOINT)' fuzz.txt; then exit 1; fi
+        echo "::endgroup::"
